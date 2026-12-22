@@ -1,0 +1,60 @@
+# playbooks — Practical Prompts & AI OS Workflow Playbooks
+
+**Tue · Thu track** — small, copy-pasteable AI workflows that turn a fuzzy task into a
+repeatable routine. Every playbook is written to be used in 5–15 minutes with any capable
+chat model or agent, in English and Korean.
+
+## Playbook index
+
+| # | Playbook | Use it for | Time | Status |
+| --- | --- | --- | --- | --- |
+| 01 | [From Loop to Spiral — Daily Review](01-from-loop-to-spiral-review.md) | Turning a repetitive day into one concrete upward change | 10–15 min | Published (v0.1) |
+| 02 | Decision pre-mortem with an AI mirror | Stress-testing a decision before committing | — | Planned |
+| 03 | Book × Life insight extractor | Turning one book into one question and one action | — | Planned |
+| 04 | Agent permission review | Reviewing tools and permissions of an agent before launch | — | Planned |
+
+*"Planned" items are ideas for upcoming Tue/Thu releases — they may change.*
+
+## What counts as a playbook here
+
+Each playbook is a single Markdown file with the same anatomy:
+
+1. **When to use** — the trigger and the time budget.
+2. **Inputs** — what you fill in before running it.
+3. **Prompt — English** — copy-paste block with `{{PLACEHOLDERS}}`.
+4. **Prompt — 한국어** — the same prompt, ready to paste.
+5. **Example** — a short, fictional illustration of a good output.
+6. **Variations** — smaller, weekly, or team versions.
+7. **Guardrails** — privacy, limits, and what the AI must not decide for you.
+
+## How to use a playbook
+
+1. Open the playbook and read **When to use** and **Guardrails**.
+2. Prepare the **Inputs**. Replace every `{{PLACEHOLDER}}` — do not leave one blank.
+3. Copy the prompt block into your model or agent.
+4. Read the answer as a mirror, not an oracle: keep the final judgment yourself.
+5. If it helps, keep the output and re-run the same playbook next week to see the change.
+
+## Contribution rules
+
+- **One playbook per file** — name it `NN-kebab-case-title.md`, numbered in order.
+- Follow the anatomy above (all seven sections).
+- Keep prompts **model-agnostic**; no vendor-specific APIs.
+- **No personal data, no customer data, no confidential or employer-specific material.**
+  Examples must be clearly fictional.
+- Everything is shared under the repository's [MIT License](../LICENSE). By contributing you
+  agree your contribution is licensed under the same terms.
+- Be honest about limits: a playbook is a thinking aid, not therapy, medical, legal, or
+  financial advice.
+
+## 한국어 요약
+
+`playbooks/`는 프롬프트와 AI OS 워크플로우를 **한 편씩 공개로 쌓는 트랙**입니다(매주 화·목).
+
+- **구성**: 언제 쓰는지 · 입력값 · 영문 프롬프트 · 한국어 프롬프트 · 예시 · 변형 · 가드레일.
+- **01편** — *From Loop to Spiral Daily Review*: 반복적인 하루 회고를 상위 도약으로 바꾸는
+  10분 프롬프트(영문·한국어 복붙 가능).
+- **사용법**: `{{...}}` 자리표시자를 모두 채워 모델에 붙여넣고, 결과는 판단 재료로만 삼가
+  최종 결정은 직접 합니다.
+- **기여 규칙**: 파일 하나에 플레이북 하나, 개인정보·고객정보·회사 기밀 금지, 예시는 가상의
+  내용으로, MIT 라이선스.

@@ -1,0 +1,126 @@
+# RAVIS (Rafael-JAVIS)
+
+**Open Knowledge & Agentic AI Governance**
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Status: v0.1](https://img.shields.io/badge/status-v0.1-blue.svg)](https://github.com/Rafael-JaHoon-Kim/RAVIS_Rafael-JAVIS)
+
+> A small public open-source workshop for people who build with AI and want to do it
+> responsibly: practical **EU AI Act & agentic AI security checklists**, reusable
+> **AI workflow playbooks**, and a bilingual **reading insight archive**.
+
+RAVIS is a personal, hobby, **non-commercial** open-source project. Everything here is
+shared as general information and open standards — not legal advice, and not a product.
+
+---
+
+## Why RAVIS?
+
+Agentic AI is moving faster than the governance around it. A solo developer or a small team
+can now ship an "agent" that reads email, calls tools, moves money, or writes to production
+in a weekend — often without a risk inventory, a kill-switch, an audit log, or a permission
+boundary.
+
+RAVIS collects the minimum practical layer that closes that gap, week by week, in public:
+
+- **Checklists** grounded in public regulation and open standards (EU AI Act, OWASP, GDPR).
+- **Playbooks** that turn repeatable thinking into reusable prompts and AI OS workflows.
+- **Insights** from reading classics, archived in both Korean and English.
+
+## Philosophy
+
+| Principle | What it means here |
+| --- | --- |
+| **Human Agency** | AI extends judgment; it never replaces human responsibility. A human stays accountable, can override, and can stop. |
+| **Knowledge Sovereignty** | Knowledge should live in open, portable, forkable formats — Markdown, not lock-in. |
+| **Open Standards** | Everything maps back to public standards (EU AI Act, OWASP GenAI Security Project, ISO/IEC, GDPR) so anyone can verify it. |
+| **Non-commercial Hobby Open Source** | A personal weekend lab, published under MIT. Free to read, use, and improve. No vendor, no sponsorship, no company affiliation. |
+
+## Three tracks & weekly publishing rhythm
+
+New work is published in a weekly rotation (Asia/Seoul):
+
+| Day | Track | What gets published |
+| --- | --- | --- |
+| **Mon · Wed · Fri** | [`eu-ai-security/`](eu-ai-security/) | EU AI Act & Agentic AI Security Checklist & Open-Source CLI |
+| **Tue · Thu** | [`playbooks/`](playbooks/) | Practical Prompts & AI OS Workflow Playbooks |
+| **Sat · Sun** | [`insights/`](insights/) | Bilingual Reading & Strategic Insight Archive (from *Sharing Insights*) |
+
+## Repository map
+
+```text
+RAVIS_Rafael-JAVIS/
+├── README.md                          ← you are here
+├── LICENSE                            ← MIT License
+├── eu-ai-security/                    ← Mon · Wed · Fri
+│   ├── README.md
+│   └── checklist-v0.1.md              ← EU AI Act + OWASP checklist (v0.1)
+├── playbooks/                         ← Tue · Thu
+│   ├── README.md                      ← index & contribution rules
+│   └── 01-from-loop-to-spiral-review.md
+└── insights/                          ← Sat · Sun
+    ├── README.md                      ← archive index
+    └── 01-faust-little-prince.md      ← Goethe's *Faust* × *The Little Prince*
+```
+
+## Roadmap
+
+- **v0.1 — Foundations (current, Dec 2026)**
+  - EU AI Act & Agentic AI Security Checklist v0.1
+  - Playbook index and first playbook (*From Loop to Spiral Daily Review*)
+  - Bilingual insight archive started (issue 01)
+- **v0.2 — Open-source CLI scanner**
+  - A Python / Node CLI that scans a repository or a short system description and reports
+    gaps against the RAVIS checklist (section by section, P0 items first), as JSON + Markdown.
+- **v0.3 — CI GitHub Action**
+  - A GitHub Action wrapping the scanner: annotate pull requests with agentic-AI security
+    findings and track checklist coverage over time.
+
+## How to use this repository
+
+1. **Building an AI feature or agent?** Start with the P0 items in
+   [`eu-ai-security/checklist-v0.1.md`](eu-ai-security/checklist-v0.1.md). They take minutes
+   to answer and are the ones you should not ship without.
+2. **Want a repeatable thinking routine?** Copy a prompt from [`playbooks/`](playbooks/).
+3. **Looking for a calm read?** Browse [`insights/`](insights/).
+4. **Found a gap or a mistake?** Open an issue or send a pull request. Corrections are
+   welcome — especially to citations.
+
+## Disclaimer
+
+- This repository is **informational only** and does **not** constitute legal, compliance,
+  or security advice. For regulatory decisions, read the official texts and consult a
+  qualified professional.
+- EU AI Act references are based on Regulation (EU) 2024/1689 as amended by the
+  **Digital Omnibus on AI** (Regulation (EU) 2026/1744, in force 27 July 2026). Application
+  dates and legal text can change; always verify against the official sources:
+  - [EUR-Lex — Regulation (EU) 2024/1689](https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32024R1689)
+  - [EU AI Act Service Desk — Implementation timeline](https://ai-act-service-desk.ec.europa.eu/en/ai-act/eu-ai-act-implementation-timeline)
+- OWASP references follow the **OWASP GenAI LLM Top 10 (2026)** and the
+  **OWASP Top 10 for Agentic Applications (2026)**. OWASP content is licensed under
+  CC BY-SA 4.0; references are paraphrased and attributed.
+- This is a personal hobby project. It is not affiliated with, endorsed by, or representing
+  any employer or organization.
+
+## License
+
+[MIT](LICENSE) © 2026 Rafael JaHoon Kim
+
+---
+
+## 한국어 요약
+
+**RAVIS (Rafael-JAVIS)** 는 AI를 다루는 개발자와 작은 팀이 실무에서 바로 쓸 수 있는
+**EU AI Act · 에이전트 AI 보안 체크리스트**, **AI OS 워크플로우 플레이북**, **한·영 독서 통찰
+아카이브**를 공개로 쌓아 가는 비영리 취미 오픈소스 저장소입니다.
+
+- **철학**: 인간 주체성(Human Agency) · 지식 주권(Knowledge Sovereignty) · 공개 표준(Open
+  Standards) · 비영리 취미 오픈소스(MIT).
+- **주간 연재 리듬 (Asia/Seoul)**
+  - **월 · 수 · 금** — `eu-ai-security/`: EU AI Act & 에이전트 AI 보안 체크리스트 · 오픈소스 CLI
+  - **화 · 목** — `playbooks/`: 실전 프롬프트 · AI OS 워크플로우 플레이북
+  - **토 · 일** — `insights/`: 한·영 독서 통찰 아카이브 (*공유하는 통찰*)
+- **로드맵**: v0.1 체크리스트 → v0.2 Python/Node 오픈소스 CLI 스캐너 → v0.3 CI GitHub Action
+- **면책**: 법률·컴플라이언스 조언이 아닙니다. 규정 판단은 공식 원문과 전문가를 확인하세요.
+  개인의 취미 오픈소스 프로젝트이며 어떤 회사와도 무관합니다.
+- **라이선스**: MIT License © 2026 Rafael JaHoon Kim
