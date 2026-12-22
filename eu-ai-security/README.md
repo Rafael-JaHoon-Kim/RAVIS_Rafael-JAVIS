@@ -11,6 +11,13 @@ for teams building or deploying AI systems and AI agents.
 | File | Version | What it is |
 | --- | --- | --- |
 | [`checklist-v0.1.md`](checklist-v0.1.md) | v0.1 (2026 edition) | EU AI Act & Agentic AI Security Checklist — 52 items across 6 sections, each with a check question, references, and a P0/P1/P2 priority. |
+| [`scanner/`](scanner/README.md) | v0.2.0 | `ravis_scan.py` — zero-dependency Python 3 static CLI scanner (12 heuristic rules mapped to checklist IDs, text/JSON/Markdown, `--fail-on` for CI) + 17 unit tests. |
+
+Quick start for the scanner:
+
+```bash
+python3 eu-ai-security/scanner/ravis_scan.py . --format text
+```
 
 ## Who it is for
 
@@ -66,10 +73,11 @@ Sources: [EU AI Act Service Desk — Implementation timeline](https://ai-act-ser
 
 ## Roadmap for this track
 
-- **v0.1** — Checklist (this release): 52 items, 6 sections, references, priorities.
-- **v0.2** — `ravis-scan`: a Python / Node open-source CLI that reads a short system manifest
-  or repository and reports checklist coverage (JSON + Markdown), P0 first.
-- **v0.3** — GitHub Action: run `ravis-scan` on pull requests and annotate changed files.
+- **v0.1** — Checklist (shipped): 52 items, 6 sections, references, priorities.
+- **v0.2** — [`scanner/`](scanner/README.md) `ravis-scan` (shipped, skeleton): a Python
+  zero-dependency static CLI that scans a repository and reports heuristic findings
+  mapped to checklist IDs (text + JSON + Markdown), P0 first, with `--fail-on` for CI.
+- **v0.3** — GitHub Action: run `ravis_scan.py` on pull requests and annotate changed files.
 
 ## Contributing
 
@@ -86,6 +94,8 @@ Top 10(LLM 2026 · Agentic 2026)** 같은 공개 표준을 실무자가 바로 �
 - **v0.1 체크리스트**: 위험 분류 · 인간 감독과 킬스위치 · 도구/권한 경계 · 프롬프트 인젝션과
   공급망 · 감사 로그와 데이터 프라이버시 · 공개와 투명성 — 6개 섹션 52개 항목, 항목마다
   점검 질문·관련 조항·우선순위(P0/P1/P2).
+- **v0.2 스캐너**: `scanner/ravis_scan.py` — 설치 없는 Python 3 표준 라이브러리 CLI.
+  12개 휴리스틱 규칙을 체크리스트 ID(EAS-xx)에 매핑해 text/JSON/Markdown으로 보고.
 - **사용법**: AI 시스템(또는 에이전트) 1개당 체크리스트 1장. P0부터 확인하고, 변경 시 재점검.
-- **로드맵**: v0.1 체크리스트 → v0.2 Python/Node CLI 스캐너 → v0.3 GitHub Action.
+- **로드맵**: v0.1 체크리스트 → v0.2 정적 CLI 스캐너(공개) → v0.3 GitHub Action.
 - **주의**: 일반 정보이며 법률 조언이 아닙니다. 공식 원문과 최신 시행 일정을 확인하세요.

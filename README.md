@@ -54,7 +54,11 @@ RAVIS_Rafael-JAVIS/
 ├── LICENSE                            ← MIT License
 ├── eu-ai-security/                    ← Mon · Wed · Fri
 │   ├── README.md
-│   └── checklist-v0.1.md              ← EU AI Act + OWASP checklist (v0.1)
+│   ├── checklist-v0.1.md              ← EU AI Act + OWASP checklist (v0.1)
+│   └── scanner/                       ← zero-dep static CLI scanner (v0.2)
+│       ├── README.md                  ← quick start, rule table, limitations
+│       ├── ravis_scan.py              ← ravis-scan CLI (stdlib only)
+│       └── test_ravis_scan.py         ← unittest suite (17 tests)
 ├── playbooks/                         ← Tue · Thu
 │   ├── README.md                      ← index & contribution rules
 │   └── 01-from-loop-to-spiral-review.md
@@ -69,9 +73,11 @@ RAVIS_Rafael-JAVIS/
   - EU AI Act & Agentic AI Security Checklist v0.1
   - Playbook index and first playbook (*From Loop to Spiral Daily Review*)
   - Bilingual insight archive started (issue 01)
-- **v0.2 — Open-source CLI scanner**
-  - A Python / Node CLI that scans a repository or a short system description and reports
-    gaps against the RAVIS checklist (section by section, P0 items first), as JSON + Markdown.
+- **v0.2 — Open-source CLI scanner (in progress, Dec 2026)**
+  - [`eu-ai-security/scanner/ravis_scan.py`](eu-ai-security/scanner/README.md) — a
+    zero-dependency Python 3 static scanner with 12 heuristic rules mapped to the
+    RAVIS checklist (text + JSON + Markdown, `--fail-on p0|p1|none` for CI).
+  - Next: broader rules and a Markdown system-manifest input.
 - **v0.3 — CI GitHub Action**
   - A GitHub Action wrapping the scanner: annotate pull requests with agentic-AI security
     findings and track checklist coverage over time.
@@ -80,7 +86,8 @@ RAVIS_Rafael-JAVIS/
 
 1. **Building an AI feature or agent?** Start with the P0 items in
    [`eu-ai-security/checklist-v0.1.md`](eu-ai-security/checklist-v0.1.md). They take minutes
-   to answer and are the ones you should not ship without.
+   to answer and are the ones you should not ship without. Then run the static scanner:
+   `python3 eu-ai-security/scanner/ravis_scan.py .` ([scanner README](eu-ai-security/scanner/README.md)).
 2. **Want a repeatable thinking routine?** Copy a prompt from [`playbooks/`](playbooks/).
 3. **Looking for a calm read?** Browse [`insights/`](insights/).
 4. **Found a gap or a mistake?** Open an issue or send a pull request. Corrections are
@@ -120,7 +127,7 @@ RAVIS_Rafael-JAVIS/
   - **월 · 수 · 금** — `eu-ai-security/`: EU AI Act & 에이전트 AI 보안 체크리스트 · 오픈소스 CLI
   - **화 · 목** — `playbooks/`: 실전 프롬프트 · AI OS 워크플로우 플레이북
   - **토 · 일** — `insights/`: 한·영 독서 통찰 아카이브 (*공유하는 통찰*)
-- **로드맵**: v0.1 체크리스트 → v0.2 Python/Node 오픈소스 CLI 스캐너 → v0.3 CI GitHub Action
+- **로드맵**: v0.1 체크리스트 → v0.2 정적 CLI 스캐너(`eu-ai-security/scanner/`, 공개) → v0.3 CI GitHub Action
 - **면책**: 법률·컴플라이언스 조언이 아닙니다. 규정 판단은 공식 원문과 전문가를 확인하세요.
   개인의 취미 오픈소스 프로젝트이며 어떤 회사와도 무관합니다.
 - **라이선스**: MIT License © 2026 Rafael JaHoon Kim
