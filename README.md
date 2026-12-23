@@ -61,7 +61,8 @@ RAVIS_Rafael-JAVIS/
 │       └── test_ravis_scan.py         ← unittest suite (17 tests)
 ├── playbooks/                         ← Tue · Thu
 │   ├── README.md                      ← index & contribution rules
-│   └── 01-from-loop-to-spiral-review.md
+│   ├── 01-from-loop-to-spiral-review.md
+│   └── 02-epistemic-hygiene-protocol.md
 └── insights/                          ← Sat · Sun
     ├── README.md                      ← archive index
     └── 01-faust-little-prince.md      ← Goethe's *Faust* × *The Little Prince*
@@ -71,7 +72,8 @@ RAVIS_Rafael-JAVIS/
 
 - **v0.1 — Foundations (current, Dec 2026)**
   - EU AI Act & Agentic AI Security Checklist v0.1
-  - Playbook index and first playbook (*From Loop to Spiral Daily Review*)
+  - Playbook index, playbook 01 (*From Loop to Spiral Daily Review*), and playbook 02
+    (*Epistemic Hygiene & Blind-Spot Mirror Protocol*)
   - Bilingual insight archive started (issue 01)
 - **v0.2 — Open-source CLI scanner (in progress, Dec 2026)**
   - [`eu-ai-security/scanner/ravis_scan.py`](eu-ai-security/scanner/README.md) — a

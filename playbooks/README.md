@@ -9,9 +9,10 @@ chat model or agent, in English and Korean.
 | # | Playbook | Use it for | Time | Status |
 | --- | --- | --- | --- | --- |
 | 01 | [From Loop to Spiral — Daily Review](01-from-loop-to-spiral-review.md) | Turning a repetitive day into one concrete upward change | 10–15 min | Published (v0.1) |
-| 02 | Decision pre-mortem with an AI mirror | Stress-testing a decision before committing | — | Planned |
-| 03 | Book × Life insight extractor | Turning one book into one question and one action | — | Planned |
-| 04 | Agent permission review | Reviewing tools and permissions of an agent before launch | — | Planned |
+| 02 | [Epistemic Hygiene & Blind-Spot Mirror Protocol](02-epistemic-hygiene-protocol.md) | Labeling fact / inference / hypothesis / interpretation / speculation and making the AI challenge you instead of flatter you | 5–15 min | Published (v0.1) |
+| 03 | Decision pre-mortem with an AI mirror | Stress-testing a decision before committing | — | Planned |
+| 04 | Book × Life insight extractor | Turning one book into one question and one action | — | Planned |
+| 05 | Agent permission review | Reviewing tools and permissions of an agent before launch | — | Planned |
 
 *"Planned" items are ideas for upcoming Tue/Thu releases — they may change.*
 
@@ -54,6 +55,9 @@ Each playbook is a single Markdown file with the same anatomy:
 - **구성**: 언제 쓰는지 · 입력값 · 영문 프롬프트 · 한국어 프롬프트 · 예시 · 변형 · 가드레일.
 - **01편** — *From Loop to Spiral Daily Review*: 반복적인 하루 회고를 상위 도약으로 바꾸는
   10분 프롬프트(영문·한국어 복붙 가능).
+- **02편** — *Epistemic Hygiene & Blind-Spot Mirror Protocol*: 사실·추론·가설·해석·추측 5층
+  라벨로 주장을 구분하고, AI가 아첨 대신 반론·맹점·반증 질문을 던지게 하는 5~15분 세션
+  프롬프트(영문·한국어 핵심판 복붙 가능).
 - **사용법**: `{{...}}` 자리표시자를 모두 채워 모델에 붙여넣고, 결과는 판단 재료로만 삼가
   최종 결정은 직접 합니다.
 - **기여 규칙**: 파일 하나에 플레이북 하나, 개인정보·고객정보·회사 기밀 금지, 예시는 가상의
