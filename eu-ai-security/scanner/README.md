@@ -1,4 +1,4 @@
-# RAVIS Scanner — `ravis_scan.py` (v0.2.0)
+# RAVIS Scanner — `ravis_scan.py` (v0.3.0)
 
 A **zero-dependency, Python 3 standard-library-only** static scanner that maps a
 repository to the **RAVIS EU AI Act & Agentic AI Security Checklist v0.1**
@@ -25,6 +25,9 @@ python3 eu-ai-security/scanner/ravis_scan.py path/to/your-ai-project --format js
 # Markdown report (for a PR comment or an issue)
 python3 eu-ai-security/scanner/ravis_scan.py path/to/your-ai-project --format markdown
 
+# SARIF 2.1.0 for GitHub Code Scanning (Security tab) — write to a file
+python3 eu-ai-security/scanner/ravis_scan.py . --format sarif --output ravis-results.sarif --fail-on p0
+
 # List the rules and their checklist mapping
 python3 eu-ai-security/scanner/ravis_scan.py --list-rules
 ```
@@ -32,15 +35,17 @@ python3 eu-ai-security/scanner/ravis_scan.py --list-rules
 ### CLI
 
 ```text
-python3 ravis_scan.py <target_dir> [--format text|json|markdown] [--fail-on p0|p1|none]
+python3 ravis_scan.py <target_dir> [--format text|json|markdown|sarif]
+                      [--output FILE] [--fail-on p0|p1|none]
 ```
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `--format` | `text` | `text`, `json`, or `markdown` output |
+| `--format` | `text` | `text`, `json`, `markdown`, or `sarif` (SARIF 2.1.0) output |
+| `--output` | stdout | Write the report to `FILE` instead of stdout (e.g. `ravis-results.sarif`) |
 | `--fail-on` | `p0` | Exit `1` if a finding at this priority or higher exists: `p0` (P0 only), `p1` (P0 or P1), `none` (always exit `0` unless the scan failed) |
 | `--list-rules` | — | Print the rule catalogue with checklist IDs and exit |
-| `--version` | — | Print `ravis-scan 0.2.0` |
+| `--version` | — | Print `ravis-scan 0.3.0` |
 
 Exit codes: **0** = no finding at or above the threshold, **1** = policy failure
 (findings at/above `--fail-on`), **2** = usage or scan error.
@@ -95,7 +100,7 @@ An "agent project" is an AI project that also shows tool/agent hints (`tools = [
 ### `--format text`
 
 ```text
-ravis-scan v0.2.0 — static EU AI Act & agentic-AI security heuristics
+ravis-scan v0.3.0 — static EU AI Act & agentic-AI security heuristics
 Target: demo-ai-app (14 text files scanned · AI project: yes · Agent project: yes)
 Summary: 2 finding(s) — P0: 1, P1: 1, P2: 0
 
@@ -119,7 +124,7 @@ Heuristic static check only — not legal advice. Complete checklist-v0.1.md for
 ```json
 {
   "tool": "ravis-scan",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "target": "demo-ai-app",
   "scanned_files": 14,
   "ai_project": true,
@@ -154,12 +159,95 @@ A Markdown report with a summary header, a findings table
 (`| Priority | Rule | Checklist | Location | Finding |`), and a per-finding section with
 checklist question, evidence, references, and remediation.
 
+### `--format sarif` (SARIF 2.1.0, new in v0.3.0)
+
+A valid **SARIF 2.1.0** document that GitHub Code Scanning (the repository's Security
+tab) can read directly. Same zero dependencies — it is built from the Python standard
+library.
+
+- `$schema` (`https://json.schemastore.org/sarif-2.1.0.json`), `version: "2.1.0"`, one
+  `runs[]` entry.
+- `runs[0].tool.driver`: `name` (`ravis-scan`), `version` / `semanticVersion` (`0.3.0`),
+  `informationUri`, and `rules[]` — one descriptor per rule (12) with `id`, `name`,
+  `shortDescription`, `fullDescription`, `help` (text + markdown), `helpUri`,
+  `defaultConfiguration.level`, and `properties` (`priority`, `checklistId` = `EAS-xx`,
+  `checklistSection`, `checklistQuestion`, `references`, `euAiAct`, `owasp`, `iso`,
+  `remediation`, `ruleKind`, `tags`).
+- `runs[0].results[]`: `ruleId`, `ruleIndex` (points into `rules[]`), `level`, `message`,
+  `locations[].physicalLocation.artifactLocation.uri` + `region.startLine` (and a masked
+  evidence `snippet`), `partialFingerprints`, and `properties` with the same `EAS-xx` /
+  EU AI Act / OWASP mapping.
+- **Level mapping:** `P0 → error`, `P1 → warning`, `P2 → note`.
+- A clean scan produces `"results": []` — still a complete, valid SARIF file.
+- Secrets remain **masked** in evidence and snippets; full secret values never appear.
+
+```json
+{
+  "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+  "version": "2.1.0",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "ravis-scan",
+          "version": "0.3.0",
+          "informationUri": "https://github.com/Rafael-JaHoon-Kim/RAVIS_Rafael-JAVIS",
+          "rules": [
+            {
+              "id": "RAVIS-SEC-001",
+              "shortDescription": {"text": "Hardcoded secret or credential"},
+              "defaultConfiguration": {"level": "error"},
+              "properties": {"priority": "P0", "checklistId": "EAS-25", "owasp": ["OWASP LLM08 Hidden Context Exposure", "OWASP LLM02 Sensitive Information Disclosure"], "euAiAct": ["EU AI Act Art. 15"]}
+            }
+          ]
+        }
+      },
+      "results": [
+        {
+          "ruleId": "RAVIS-SEC-001",
+          "ruleIndex": 0,
+          "level": "error",
+          "message": {"text": "[P0] Hardcoded secret or credential — checklist EAS-25: …"},
+          "locations": [
+            {"physicalLocation": {"artifactLocation": {"uri": "app.py"}, "region": {"startLine": 12, "snippet": {"text": "sk-p…<redacted:51 chars>"}}}}
+          ],
+          "properties": {"priority": "P0", "checklistId": "EAS-25"}
+        }
+      ]
+    }
+  ]
+}
+```
+
 ### CI usage
 
 ```bash
 # Fail the build only on ship-blocking findings
 python3 eu-ai-security/scanner/ravis_scan.py . --format json --fail-on p0 > ravis-report.json
+
+# SARIF report for GitHub Code Scanning (stdout works too; --output is cleaner in CI)
+python3 eu-ai-security/scanner/ravis_scan.py . --format sarif --output ravis-results.sarif --fail-on p0
 ```
+
+### GitHub Actions — copy-paste guide
+
+1. Copy [`examples/github-action-example.yml`](examples/github-action-example.yml) into your
+   repository as `.github/workflows/ravis-scan.yml`.
+2. Either vendor `ravis_scan.py` into your repo (e.g. `tools/ravis_scan.py`, Option A in
+   the example) or use Option B, which checks out this public repository and runs the
+   scanner from there. No `pip install` step is needed either way.
+3. The example runs on `push` to `main` and on every `pull_request`, fails the build on
+   P0 findings (`--fail-on p0`), uploads the SARIF report to GitHub Code Scanning
+   (`github/codeql-action/upload-sarif@v3`), and keeps it as a build artifact
+   (`actions/upload-artifact@v4`).
+4. `upload-sarif` needs **GitHub Code Scanning** — free on public repositories, but on
+   private repositories without GitHub Advanced Security that step fails. If you lack
+   GHAS, delete the `upload-sarif` step and keep the artifact upload.
+
+This repository's own workflow ([`.github/workflows/ravis-scan.yml`](../../.github/workflows/ravis-scan.yml))
+runs the unit tests and a self-scan on every push / pull request. It deliberately uploads
+the SARIF only as an artifact (with `upload-sarif` commented out), so CI stays green
+whether or not Advanced Security is enabled.
 
 ---
 
@@ -174,7 +262,10 @@ python3 eu-ai-security/scanner/ravis_scan.py . --format json --fail-on p0 > ravi
   partially covered by the generic secret and agent rules.
 - **Secret detection is pattern-based** and limited to well-known prefixes plus generic
   quoted assignments; entropy-based detection and git-history scanning are out of scope
-  for v0.2.
+  for v0.3.
+- **SARIF output is structural only.** It writes valid SARIF 2.1.0 (rules, results,
+  locations, levels) but does not add code-flow graphs or GitHub-specific `rule.helpUri`
+  to external documentation beyond the checklist link.
 - **Docs are not scanned by code rules.** Flag mentions in README/docs do not trigger
   execution or agent rules (secret scanning does cover docs, with placeholder filtering).
 - **No network, no LLM, no runtime analysis, no data-flow analysis.**
@@ -188,9 +279,10 @@ python3 eu-ai-security/scanner/ravis_scan.py . --format json --fail-on p0 > ravi
 python3 -m unittest discover -s eu-ai-security/scanner -v
 ```
 
-17 `unittest` cases cover positive and negative cases for every rule, output formats,
-exit codes, secret masking, and a clean self-scan of this repository. No third-party
-test dependencies.
+22 `unittest` cases cover positive and negative cases for every rule, output formats
+(text / JSON / Markdown / SARIF 2.1.0), SARIF level and rule-index mapping, empty-result
+SARIF, `--output` file writing, exit codes, secret masking, and a clean self-scan of this
+repository. No third-party test dependencies.
 
 ## 한국어 핵심 요약
 
@@ -198,7 +290,15 @@ test dependencies.
 정적 점검 CLI입니다. 저장소를 훑어 `checklist-v0.1.md`(52개 항목)의 해당 ID·우선순위
 (P0/P1/P2)와 함께 결과를 보여 줍니다.
 
-- **실행**: `python3 eu-ai-security/scanner/ravis_scan.py <대상폴더> [--format text|json|markdown] [--fail-on p0|p1|none]`
+- **실행**: `python3 eu-ai-security/scanner/ravis_scan.py <대상폴더> [--format text|json|markdown|sarif] [--output FILE] [--fail-on p0|p1|none]`
+- **SARIF 2.1.0 (v0.3.0)**: `--format sarif`는 GitHub Code Scanning(Security 탭)이 바로 읽는
+  SARIF 2.1.0 JSON을 출력합니다. P0→`error`, P1→`warning`, P2→`note`, 규칙별 `EAS-xx`·EU AI Act·
+  OWASP 매핑이 `properties`에 들어가고, `--output ravis-results.sarif`로 파일로 저장합니다.
+  외부 의존성은 여전히 0개(Python 3 표준 라이브러리만)입니다.
+- **GitHub Actions**: 저장소의 `.github/workflows/ravis-scan.yml`이 테스트와 자체 스캔을 돌리고,
+  다른 저장소에 그대로 복붙할 예시는 `scanner/examples/github-action-example.yml`에 있습니다.
+  `upload-sarif`는 GitHub Code Scanning(GHAS)이 켜져 있어야 동작하므로, 꺼진 저장소에서는
+  아티팩트 업로드만 남기고 그 단계를 지우면 CI가 실패하지 않습니다.
 - **규칙 12개**:
   - 하드코딩된 API 키·시크릿(`SEC-001`), 저장소에 커밋된 `.env`·키 파일(`SEC-002`)
   - `eval`/`exec`·`new Function`(`EXE-003`), `shell=True`·`os.system` 류 셸 실행(`EXE-004`)
@@ -210,11 +310,15 @@ test dependencies.
   - AI SDK 버전 미고정(`SUP-011`), `SECURITY.md` 취약점 신고 경로 부재(`GOV-012`)
 - **출력 안전**: 탐지된 시크릿 값은 마스킹(`sk-p…[redacted:N chars]`)되어 출력됩니다.
 - **종료 코드**: `--fail-on p0`이면 P0 이슈가 있을 때 1, 없으면 0 (CI 연동용).
-- **테스트**: `python3 -m unittest discover -s eu-ai-security/scanner -v` (17개 통과).
+- **테스트**: `python3 -m unittest discover -s eu-ai-security/scanner -v` (22개 통과).
 - **면책**: 규칙 기반 **휴리스틱 정적 점검**이며 법률 자문·보안 보증·컴플라이언스 인증이
   아닙니다. 발견 항목은 사람이 검토하고, 최종 판단은 체크리스트와 공식 원문으로 하세요.
 
 ## Changelog
 
+- **v0.3.0 (2026-12-25)** — SARIF 2.1.0 output (`--format sarif`) with GitHub Code Scanning
+  mappings, `--output FILE` option, `.github/workflows/ravis-scan.yml` CI workflow (unit
+  tests + self-scan), copy-paste example in `examples/github-action-example.yml`, 22 unit
+  tests. Still zero dependencies (Python 3 standard library only).
 - **v0.2.0 (2026-12-23)** — Initial public release: 12-rule static scanner mapped to
   `checklist-v0.1.md`, text/JSON/Markdown output, `--fail-on` exit policy, 17 unit tests.

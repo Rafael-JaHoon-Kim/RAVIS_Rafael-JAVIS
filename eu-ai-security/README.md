@@ -1,7 +1,8 @@
 # eu-ai-security — EU AI Act & Agentic AI Security
 
 **Mon · Wed · Fri track** — a practical checklist and, from v0.2, an open-source CLI scanner
-for teams building or deploying AI systems and AI agents.
+for teams building or deploying AI systems and AI agents (v0.3 adds SARIF 2.1.0 output
+and a GitHub Actions workflow).
 
 > This track is **general information**, not legal advice. Always verify against the official
 > regulation text and the current EU AI Act implementation timeline.
@@ -11,12 +12,15 @@ for teams building or deploying AI systems and AI agents.
 | File | Version | What it is |
 | --- | --- | --- |
 | [`checklist-v0.1.md`](checklist-v0.1.md) | v0.1 (2026 edition) | EU AI Act & Agentic AI Security Checklist — 52 items across 6 sections, each with a check question, references, and a P0/P1/P2 priority. |
-| [`scanner/`](scanner/README.md) | v0.2.0 | `ravis_scan.py` — zero-dependency Python 3 static CLI scanner (12 heuristic rules mapped to checklist IDs, text/JSON/Markdown, `--fail-on` for CI) + 17 unit tests. |
+| [`scanner/`](scanner/README.md) | v0.3.0 | `ravis_scan.py` — zero-dependency Python 3 static CLI scanner (12 heuristic rules mapped to checklist IDs, text/JSON/Markdown/SARIF 2.1.0, `--fail-on` for CI) + 22 unit tests + GitHub Actions workflow and copy-paste example. |
 
 Quick start for the scanner:
 
 ```bash
 python3 eu-ai-security/scanner/ravis_scan.py . --format text
+
+# SARIF 2.1.0 for GitHub Code Scanning
+python3 eu-ai-security/scanner/ravis_scan.py . --format sarif --output ravis-results.sarif --fail-on p0
 ```
 
 ## Who it is for
@@ -74,10 +78,14 @@ Sources: [EU AI Act Service Desk — Implementation timeline](https://ai-act-ser
 ## Roadmap for this track
 
 - **v0.1** — Checklist (shipped): 52 items, 6 sections, references, priorities.
-- **v0.2** — [`scanner/`](scanner/README.md) `ravis-scan` (shipped, skeleton): a Python
+- **v0.2** — [`scanner/`](scanner/README.md) `ravis-scan` (shipped): a Python
   zero-dependency static CLI that scans a repository and reports heuristic findings
   mapped to checklist IDs (text + JSON + Markdown), P0 first, with `--fail-on` for CI.
-- **v0.3** — GitHub Action: run `ravis_scan.py` on pull requests and annotate changed files.
+- **v0.3** — CI integration (shipped, 2026-12-25): `--format sarif` (SARIF 2.1.0 for GitHub
+  Code Scanning), `--output FILE`, `.github/workflows/ravis-scan.yml` (unit tests +
+  self-scan), and a copy-paste workflow example with `upload-sarif` in
+  `scanner/examples/github-action-example.yml`.
+- **v0.4 (planned)** — pull-request annotations and broader rule coverage.
 
 ## Contributing
 
@@ -96,6 +104,9 @@ Top 10(LLM 2026 · Agentic 2026)** 같은 공개 표준을 실무자가 바로 �
   점검 질문·관련 조항·우선순위(P0/P1/P2).
 - **v0.2 스캐너**: `scanner/ravis_scan.py` — 설치 없는 Python 3 표준 라이브러리 CLI.
   12개 휴리스틱 규칙을 체크리스트 ID(EAS-xx)에 매핑해 text/JSON/Markdown으로 보고.
+- **v0.3 (2026-12-25)**: `--format sarif`(SARIF 2.1.0, GitHub Code Scanning 연동)·`--output`
+  옵션, `.github/workflows/ravis-scan.yml` CI(테스트 + 자체 스캔), 복붙용
+  `scanner/examples/github-action-example.yml`, 테스트 22개.
 - **사용법**: AI 시스템(또는 에이전트) 1개당 체크리스트 1장. P0부터 확인하고, 변경 시 재점검.
-- **로드맵**: v0.1 체크리스트 → v0.2 정적 CLI 스캐너(공개) → v0.3 GitHub Action.
+- **로드맵**: v0.1 체크리스트 → v0.2 정적 CLI 스캐너 → v0.3 SARIF·GitHub Actions CI(공개) → v0.4 PR 어노테이션·규칙 확장(계획).
 - **주의**: 일반 정보이며 법률 조언이 아닙니다. 공식 원문과 최신 시행 일정을 확인하세요.

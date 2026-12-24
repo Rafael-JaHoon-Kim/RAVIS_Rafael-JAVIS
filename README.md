@@ -3,7 +3,7 @@
 **Open Knowledge & Agentic AI Governance**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Status: v0.1](https://img.shields.io/badge/status-v0.1-blue.svg)](https://github.com/Rafael-JaHoon-Kim/RAVIS_Rafael-JAVIS)
+[![Status: v0.3](https://img.shields.io/badge/status-v0.3-blue.svg)](https://github.com/Rafael-JaHoon-Kim/RAVIS_Rafael-JAVIS)
 
 > A small public open-source workshop for people who build with AI and want to do it
 > responsibly: practical **EU AI Act & agentic AI security checklists**, reusable
@@ -52,13 +52,17 @@ New work is published in a weekly rotation (Asia/Seoul):
 RAVIS_Rafael-JAVIS/
 ├── README.md                          ← you are here
 ├── LICENSE                            ← MIT License
+├── .github/workflows/
+│   └── ravis-scan.yml                 ← CI: unit tests + SARIF self-scan
 ├── eu-ai-security/                    ← Mon · Wed · Fri
 │   ├── README.md
 │   ├── checklist-v0.1.md              ← EU AI Act + OWASP checklist (v0.1)
-│   └── scanner/                       ← zero-dep static CLI scanner (v0.2)
-│       ├── README.md                  ← quick start, rule table, limitations
+│   └── scanner/                       ← zero-dep static CLI scanner (v0.3)
+│       ├── README.md                  ← quick start, rule table, SARIF, CI guide
 │       ├── ravis_scan.py              ← ravis-scan CLI (stdlib only)
-│       └── test_ravis_scan.py         ← unittest suite (17 tests)
+│       ├── test_ravis_scan.py         ← unittest suite (22 tests)
+│       └── examples/
+│           └── github-action-example.yml  ← copy-paste workflow with SARIF upload
 ├── playbooks/                         ← Tue · Thu
 │   ├── README.md                      ← index & contribution rules
 │   ├── 01-from-loop-to-spiral-review.md
@@ -70,19 +74,23 @@ RAVIS_Rafael-JAVIS/
 
 ## Roadmap
 
-- **v0.1 — Foundations (current, Dec 2026)**
+- **v0.1 — Foundations (Dec 2026)**
   - EU AI Act & Agentic AI Security Checklist v0.1
   - Playbook index, playbook 01 (*From Loop to Spiral Daily Review*), and playbook 02
     (*Epistemic Hygiene & Blind-Spot Mirror Protocol*)
   - Bilingual insight archive started (issue 01)
-- **v0.2 — Open-source CLI scanner (in progress, Dec 2026)**
+- **v0.2 — Open-source CLI scanner (shipped, Dec 2026)**
   - [`eu-ai-security/scanner/ravis_scan.py`](eu-ai-security/scanner/README.md) — a
     zero-dependency Python 3 static scanner with 12 heuristic rules mapped to the
     RAVIS checklist (text + JSON + Markdown, `--fail-on p0|p1|none` for CI).
-  - Next: broader rules and a Markdown system-manifest input.
-- **v0.3 — CI GitHub Action**
-  - A GitHub Action wrapping the scanner: annotate pull requests with agentic-AI security
-    findings and track checklist coverage over time.
+- **v0.3 — SARIF output & GitHub Actions CI (current, 2026-12-25)**
+  - `--format sarif` emits SARIF 2.1.0 for GitHub Code Scanning, plus `--output FILE`.
+  - [`.github/workflows/ravis-scan.yml`](.github/workflows/ravis-scan.yml) runs the 22
+    unit tests and a self-scan (SARIF, `--fail-on p0`) on push and pull requests.
+  - Copy-paste workflow with Code Scanning upload:
+    [`eu-ai-security/scanner/examples/github-action-example.yml`](eu-ai-security/scanner/examples/github-action-example.yml).
+- **v0.4 (planned)**
+  - Pull-request annotations, broader rule coverage, and a Markdown system-manifest input.
 
 ## How to use this repository
 
@@ -129,7 +137,7 @@ RAVIS_Rafael-JAVIS/
   - **월 · 수 · 금** — `eu-ai-security/`: EU AI Act & 에이전트 AI 보안 체크리스트 · 오픈소스 CLI
   - **화 · 목** — `playbooks/`: 실전 프롬프트 · AI OS 워크플로우 플레이북
   - **토 · 일** — `insights/`: 한·영 독서 통찰 아카이브 (*공유하는 통찰*)
-- **로드맵**: v0.1 체크리스트 → v0.2 정적 CLI 스캐너(`eu-ai-security/scanner/`, 공개) → v0.3 CI GitHub Action
+- **로드맵**: v0.1 체크리스트 → v0.2 정적 CLI 스캐너 → v0.3 SARIF 2.1.0 · GitHub Actions CI(공개, 2026-12-25) → v0.4 PR 어노테이션·규칙 확장(계획)
 - **면책**: 법률·컴플라이언스 조언이 아닙니다. 규정 판단은 공식 원문과 전문가를 확인하세요.
   개인의 취미 오픈소스 프로젝트이며 어떤 회사와도 무관합니다.
 - **라이선스**: MIT License © 2026 Rafael JaHoon Kim

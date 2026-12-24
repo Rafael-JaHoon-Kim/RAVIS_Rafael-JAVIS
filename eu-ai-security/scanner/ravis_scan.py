@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""RAVIS Scan v0.2 — zero-dependency heuristic static scanner.
+"""RAVIS Scan v0.3 — zero-dependency heuristic static scanner.
 
 Maps a small set of static checks on a repository to the RAVIS
 EU AI Act & Agentic AI Security Checklist (checklist-v0.1.md, 52 items).
 
 Usage:
-    python3 ravis_scan.py <target_dir> [--format text|json|markdown]
-                          [--fail-on p0|p1|none] [--list-rules]
+    python3 ravis_scan.py <target_dir> [--format text|json|markdown|sarif]
+                          [--output FILE] [--fail-on p0|p1|none] [--list-rules]
 
 This is a heuristic static check, not legal advice and not a security guarantee.
 Only the Python 3 standard library is used.
@@ -24,7 +24,16 @@ from pathlib import Path
 from typing import Iterable, Iterator
 
 TOOL_NAME = "ravis-scan"
-TOOL_VERSION = "0.2.0"
+TOOL_VERSION = "0.3.0"
+
+# SARIF 2.1.0 static properties (v0.3.0).
+SARIF_SCHEMA = "https://json.schemastore.org/sarif-2.1.0.json"
+SARIF_VERSION = "2.1.0"
+SARIF_LEVEL_BY_PRIORITY: dict[str, str] = {"P0": "error", "P1": "warning", "P2": "note"}
+SARIF_INFORMATION_URI = "https://github.com/Rafael-JaHoon-Kim/RAVIS_Rafael-JAVIS"
+SARIF_CHECKLIST_URI = (
+    SARIF_INFORMATION_URI + "/blob/main/eu-ai-security/checklist-v0.1.md"
+)
 
 # ---------------------------------------------------------------------------
 # Checklist item catalogue (subset mapped by the rules below).
@@ -290,6 +299,7 @@ RULES: tuple[Rule, ...] = (
 )
 
 RULE_BY_ID: dict[str, Rule] = {r.id: r for r in RULES}
+RULE_INDEX: dict[str, int] = {r.id: i for i, r in enumerate(RULES)}
 PRIORITY_ORDER = {"P0": 0, "P1": 1, "P2": 2}
 
 # ---------------------------------------------------------------------------
@@ -1269,6 +1279,169 @@ def render_markdown(result: ScanResult) -> str:
     return "\n".join(out) + "\n"
 
 
+def _ref_buckets(refs: list[str]) -> dict[str, list[str]]:
+    """Group references for SARIF properties (EU AI Act / OWASP / ISO / other)."""
+    return {
+        "euAiAct": [r for r in refs if "EU AI Act" in r],
+        "owasp": [r for r in refs if "OWASP" in r],
+        "iso": [r for r in refs if "ISO" in r],
+        "other": [
+            r
+            for r in refs
+            if "EU AI Act" not in r and "OWASP" not in r and "ISO" not in r
+        ],
+    }
+
+
+def _sarif_rule_name(rule: Rule) -> str:
+    words = re.findall(r"[A-Za-z0-9]+", rule.title)
+    return "".join(w[:1].upper() + w[1:] for w in words) or rule.id
+
+
+def sarif_rule_descriptor(rule: Rule) -> dict[str, object]:
+    item = CHECKLIST_ITEMS[rule.checklist_id]
+    buckets = _ref_buckets(list(rule.refs))
+    help_text = (
+        f"Checklist {rule.checklist_id}: {item['question']}\n"
+        f"Section: {item['section']}\n"
+        f"References: {'; '.join(rule.refs)}\n"
+        f"Remediation: {rule.remediation}"
+    )
+    help_md = (
+        f"**Checklist {rule.checklist_id}** — {item['question']}  \n"
+        f"**Section:** {item['section']}  \n"
+        f"**References:** {'; '.join(rule.refs)}  \n"
+        f"**Remediation:** {rule.remediation}"
+    )
+    return {
+        "id": rule.id,
+        "name": _sarif_rule_name(rule),
+        "shortDescription": {"text": rule.title},
+        "fullDescription": {
+            "text": (
+                f"{rule.title}. Checklist {rule.checklist_id}: "
+                f"{item['question']} ({item['section']})"
+            )
+        },
+        "help": {"text": help_text, "markdown": help_md},
+        "helpUri": SARIF_CHECKLIST_URI,
+        "defaultConfiguration": {
+            "level": SARIF_LEVEL_BY_PRIORITY.get(rule.priority, "note")
+        },
+        "properties": {
+            "priority": rule.priority,
+            "checklistId": rule.checklist_id,
+            "checklistSection": item["section"],
+            "checklistQuestion": item["question"],
+            "references": list(rule.refs),
+            "euAiAct": buckets["euAiAct"],
+            "owasp": buckets["owasp"],
+            "iso": buckets["iso"],
+            "remediation": rule.remediation,
+            "ruleKind": rule.kind,
+            "tags": ["security", "ai-security", "eu-ai-act", "owasp", rule.priority],
+        },
+    }
+
+
+def _sarif_result(finding: Finding) -> dict[str, object]:
+    rule = RULE_BY_ID[finding.rule_id]
+    buckets = _ref_buckets(list(finding.refs))
+    message = (
+        f"[{finding.priority}] {finding.title} — checklist {finding.checklist_id}: "
+        f"{finding.message} Evidence: {finding.evidence} "
+        f"Remediation: {finding.remediation}"
+    )
+    entry: dict[str, object] = {
+        "ruleId": finding.rule_id,
+        "ruleIndex": RULE_INDEX[finding.rule_id],
+        "kind": "fail",
+        "level": SARIF_LEVEL_BY_PRIORITY.get(finding.priority, "note"),
+        "message": {"text": message},
+        "partialFingerprints": {
+            "ravisRuleLocation/v1": (
+                f"{finding.rule_id}:{finding.file or ''}:{finding.line or 0}"
+            )
+        },
+        "properties": {
+            "priority": finding.priority,
+            "checklistId": finding.checklist_id,
+            "checklistSection": finding.checklist_section,
+            "checklistQuestion": finding.checklist_question,
+            "references": list(finding.refs),
+            "euAiAct": buckets["euAiAct"],
+            "owasp": buckets["owasp"],
+            "iso": buckets["iso"],
+            "remediation": finding.remediation,
+            "ruleKind": finding.kind,
+            "title": finding.title,
+            "tags": [
+                "security",
+                "ai-security",
+                "eu-ai-act",
+                "owasp",
+                finding.priority,
+            ],
+        },
+    }
+    if finding.file:
+        region: dict[str, object] = {
+            "startLine": finding.line if finding.line and finding.line > 0 else 1
+        }
+        if finding.evidence:
+            region["snippet"] = {"text": finding.evidence}
+        entry["locations"] = [
+            {
+                "physicalLocation": {
+                    "artifactLocation": {"uri": finding.file.replace(os.sep, "/")},
+                    "region": region,
+                }
+            }
+        ]
+    return entry
+
+
+def render_sarif(result: ScanResult) -> str:
+    """Render the scan result as valid SARIF 2.1.0 JSON (GitHub Code Scanning)."""
+    summary = result.summary()
+    by = summary["by_priority"]
+    run: dict[str, object] = {
+        "tool": {
+            "driver": {
+                "name": TOOL_NAME,
+                "fullName": "RAVIS Scan — EU AI Act & Agentic AI Security Scanner",
+                "version": TOOL_VERSION,
+                "semanticVersion": TOOL_VERSION,
+                "informationUri": SARIF_INFORMATION_URI,
+                "rules": [sarif_rule_descriptor(r) for r in RULES],
+            }
+        },
+        "invocations": [
+            {
+                "executionSuccessful": True,
+                "commandLine": f"ravis_scan.py {result.target} --format sarif",
+            }
+        ],
+        "results": [_sarif_result(f) for f in result.findings],
+        "properties": {
+            "target": result.target,
+            "scannedFiles": result.scanned_files,
+            "aiProject": result.ai_project,
+            "agentProject": result.agent_project,
+            "findingsTotal": summary["total"],
+            "findingsP0": by["P0"],
+            "findingsP1": by["P1"],
+            "findingsP2": by["P2"],
+        },
+    }
+    sarif: dict[str, object] = {
+        "$schema": SARIF_SCHEMA,
+        "version": SARIF_VERSION,
+        "runs": [run],
+    }
+    return json.dumps(sarif, indent=2, ensure_ascii=False) + "\n"
+
+
 def render_rules_text() -> str:
     out: list[str] = []
     out.append(f"{TOOL_NAME} v{TOOL_VERSION} — {len(RULES)} rules")
@@ -1292,16 +1465,22 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="ravis_scan.py",
         description=(
-            "RAVIS static scanner v0.2 — heuristic EU AI Act & agentic-AI security "
+            "RAVIS static scanner v0.3 — heuristic EU AI Act & agentic-AI security "
             "checks mapped to checklist-v0.1.md (52 items). Not legal advice."
         ),
     )
     parser.add_argument("target", nargs="?", help="directory to scan")
     parser.add_argument(
         "--format",
-        choices=["text", "json", "markdown"],
+        choices=["text", "json", "markdown", "sarif"],
         default="text",
-        help="output format (default: text)",
+        help="output format: text, json, markdown, or sarif (SARIF 2.1.0) (default: text)",
+    )
+    parser.add_argument(
+        "--output",
+        metavar="FILE",
+        default=None,
+        help="write the report to FILE instead of stdout (e.g. ravis-results.sarif)",
     )
     parser.add_argument(
         "--fail-on",
@@ -1353,11 +1532,27 @@ def main(argv: Iterable[str] | None = None) -> int:
         return 2
 
     if args.format == "json":
-        sys.stdout.write(json.dumps(result.to_dict(), indent=2, ensure_ascii=False) + "\n")
+        payload = json.dumps(result.to_dict(), indent=2, ensure_ascii=False) + "\n"
+    elif args.format == "sarif":
+        payload = render_sarif(result)
     elif args.format == "markdown":
-        sys.stdout.write(render_markdown(result))
+        payload = render_markdown(result)
     else:
-        sys.stdout.write(render_text(result))
+        payload = render_text(result)
+
+    if args.output:
+        out_path = Path(args.output)
+        try:
+            out_path.parent.mkdir(parents=True, exist_ok=True)
+            out_path.write_text(payload, encoding="utf-8")
+        except OSError as exc:
+            sys.stderr.write(f"error: cannot write output file: {exc}\n")
+            return 2
+        sys.stderr.write(
+            f"{TOOL_NAME}: wrote {args.format} report to {out_path}\n"
+        )
+    else:
+        sys.stdout.write(payload)
 
     return 1 if should_fail(result, args.fail_on) else 0
 

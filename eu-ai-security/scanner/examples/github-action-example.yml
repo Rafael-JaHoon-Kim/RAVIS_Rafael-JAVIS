@@ -1,0 +1,78 @@
+# RAVIS Scan — copy-paste GitHub Actions example for your own repository.
+#
+# 1. Copy this file to .github/workflows/ravis-scan.yml in your repository.
+# 2. Put ravis_scan.py where the workflow expects it (Option A), or check out the
+#    public RAVIS repository (Option B).
+# 3. Commit and push. The workflow runs on every push to main and every pull request,
+#    fails the build on P0 findings, uploads the SARIF 2.1.0 report to GitHub Code
+#    Scanning (Security tab), and keeps the report as a build artifact.
+#
+# Requirements: a GitHub repository with Actions enabled. The upload-sarif step needs
+# GitHub Code Scanning — free for public repositories; on private repositories without
+# GitHub Advanced Security, delete that step and keep the artifact upload instead.
+#
+# RAVIS Scan is a heuristic static check only — not legal advice, not a security
+# guarantee, and not a compliance certification.
+
+name: ravis-scan
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  ravis-scan:
+    name: RAVIS Scan (EU AI Act & agentic AI security heuristics)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      # Option A — vendor the scanner in your repo, e.g. tools/ravis_scan.py
+      # (single file, Python 3 standard library only, no install step).
+      - name: Run RAVIS Scan (SARIF 2.1.0)
+        run: |
+          python3 tools/ravis_scan.py . \
+            --format sarif \
+            --output ravis-results.sarif \
+            --fail-on p0
+
+      # Option B — use the public RAVIS repository directly instead of vendoring.
+      # Delete the step above and uncomment the two steps below.
+      #
+      # - name: Check out RAVIS scanner
+      #   uses: actions/checkout@v4
+      #   with:
+      #     repository: Rafael-JaHoon-Kim/RAVIS_Rafael-JAVIS
+      #     path: ravis-tools
+      #
+      # - name: Run RAVIS Scan (SARIF 2.1.0)
+      #   run: |
+      #     python3 ravis-tools/eu-ai-security/scanner/ravis_scan.py . \
+      #       --format sarif \
+      #       --output ravis-results.sarif \
+      #       --fail-on p0
+
+      - name: Upload SARIF to GitHub Code Scanning
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: ravis-results.sarif
+          category: ravis-scan
+
+      - name: Upload SARIF report as a build artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ravis-results-sarif
+          path: ravis-results.sarif
+          if-no-files-found: ignore

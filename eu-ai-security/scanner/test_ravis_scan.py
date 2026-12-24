@@ -296,7 +296,7 @@ class CliTests(unittest.TestCase):
             self.assertEqual(proc.returncode, 0, proc.stderr)
             data = json.loads(proc.stdout)
             self.assertEqual(data["summary"]["total"], 0)
-            self.assertEqual(data["version"], "0.2.0")
+            self.assertEqual(data["version"], "0.3.0")
             self.assertTrue(data["ai_project"])
 
             leak = Path(tmp) / "leak.py"
@@ -333,6 +333,153 @@ class CliTests(unittest.TestCase):
     def test_repository_self_scan_is_clean(self):
         result = ravis_scan.scan_path(REPO_ROOT)
         self.assertEqual(result.findings, [], [f.to_dict() for f in result.findings])
+
+
+class SarifTests(unittest.TestCase):
+    def _run(self, *args):
+        return subprocess.run(
+            [sys.executable, str(SCANNER), *args],
+            capture_output=True,
+            text=True,
+        )
+
+    def _sarif_for(self, root):
+        result = ravis_scan.scan_path(Path(root))
+        return result, json.loads(ravis_scan.render_sarif(result))
+
+    def test_sarif_210_structure_and_rule_mapping(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            build_clean_project(tmp)
+            write(tmp, "leak.py", 'api_key = "' + SECRET_OPENAI + '"\n')
+            write(tmp, "requirements.txt", "open" + "ai>=1.0.0\n" + "anthropic==0.40.0\n")
+            result, payload = self._sarif_for(tmp)
+
+            self.assertEqual(
+                payload["$schema"], "https://json.schemastore.org/sarif-2.1.0.json"
+            )
+            self.assertEqual(payload["version"], "2.1.0")
+            self.assertEqual(len(payload["runs"]), 1)
+            run = payload["runs"][0]
+            driver = run["tool"]["driver"]
+            self.assertEqual(driver["name"], "ravis-scan")
+            self.assertEqual(driver["version"], "0.3.0")
+            self.assertEqual(driver["semanticVersion"], "0.3.0")
+            self.assertTrue(driver["informationUri"].startswith("https://"))
+
+            rules = driver["rules"]
+            self.assertEqual(len(rules), len(ravis_scan.RULES))
+            self.assertEqual(len(rules), 12)
+            rule_by_id = {r["id"]: r for r in rules}
+            for rule in ravis_scan.RULES:
+                self.assertIn(rule.id, rule_by_id)
+                desc = rule_by_id[rule.id]
+                self.assertTrue(desc["shortDescription"]["text"])
+                self.assertTrue(desc["help"]["text"])
+                self.assertIn("defaultConfiguration", desc)
+                props = desc["properties"]
+                self.assertEqual(props["priority"], rule.priority)
+                self.assertEqual(props["checklistId"], rule.checklist_id)
+                self.assertEqual(props["checklistId"].split("-")[0], "EAS")
+                self.assertEqual(props["references"], list(rule.refs))
+                self.assertTrue(props["euAiAct"] or props["owasp"] or props["iso"])
+
+            results = run["results"]
+            self.assertEqual(len(results), len(result.findings))
+            self.assertGreaterEqual(len(results), 2)
+            for res in results:
+                self.assertIn(res["ruleId"], rule_by_id)
+                self.assertEqual(rules[res["ruleIndex"]]["id"], res["ruleId"])
+                rule = ravis_scan.RULE_BY_ID[res["ruleId"]]
+                self.assertEqual(res["properties"]["checklistId"], rule.checklist_id)
+                self.assertEqual(res["properties"]["priority"], rule.priority)
+                self.assertTrue(res["message"]["text"])
+                self.assertTrue(res["locations"])
+                loc = res["locations"][0]["physicalLocation"]
+                self.assertTrue(loc["artifactLocation"]["uri"])
+                self.assertGreaterEqual(loc["region"]["startLine"], 1)
+            # Secret value never appears in SARIF output (masked evidence only).
+            self.assertNotIn(SECRET_OPENAI, json.dumps(payload, ensure_ascii=False))
+
+    def test_sarif_level_mapping_p0_error_p1_warning_p2_note(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            write(tmp, "app.py", ANTHROPIC_IMPORT + "client = Anthropic()\n")
+            write(tmp, "requirements.txt", "open" + "ai>=1.0.0\n")
+            write(tmp, "leak.py", 'api_key = "' + SECRET_OPENAI + '"\n')
+            _, payload = self._sarif_for(tmp)
+            results = payload["runs"][0]["results"]
+            by_rule = {r["ruleId"]: r["level"] for r in results}
+            self.assertEqual(by_rule["RAVIS-SEC-001"], "error")
+            self.assertEqual(by_rule["RAVIS-LOG-009"], "error")
+            self.assertEqual(by_rule["RAVIS-SUP-011"], "warning")
+            self.assertEqual(by_rule["RAVIS-GOV-012"], "note")
+            for res in results:
+                priority = ravis_scan.RULE_BY_ID[res["ruleId"]].priority
+                self.assertEqual(
+                    res["level"], ravis_scan.SARIF_LEVEL_BY_PRIORITY[priority]
+                )
+            rules_by_id = {r["id"]: r for r in payload["runs"][0]["tool"]["driver"]["rules"]}
+            self.assertEqual(
+                rules_by_id["RAVIS-SEC-001"]["defaultConfiguration"]["level"], "error"
+            )
+            self.assertEqual(
+                rules_by_id["RAVIS-SUP-011"]["defaultConfiguration"]["level"], "warning"
+            )
+            self.assertEqual(
+                rules_by_id["RAVIS-GOV-012"]["defaultConfiguration"]["level"], "note"
+            )
+
+    def test_sarif_empty_results(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            build_clean_project(tmp)
+            result, payload = self._sarif_for(tmp)
+            self.assertEqual(result.findings, [])
+            run = payload["runs"][0]
+            self.assertEqual(run["results"], [])
+            self.assertEqual(payload["version"], "2.1.0")
+            self.assertEqual(run["properties"]["findingsTotal"], 0)
+            self.assertEqual(len(run["tool"]["driver"]["rules"]), 12)
+
+    def test_sarif_cli_and_output_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            build_clean_project(tmp)
+            proc = self._run(tmp, "--format", "sarif", "--fail-on", "p0")
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            data = json.loads(proc.stdout)
+            self.assertEqual(data["version"], "2.1.0")
+            self.assertEqual(data["runs"][0]["results"], [])
+
+            (Path(tmp) / "leak.py").write_text(
+                'api_key = "' + SECRET_OPENAI + '"\n', encoding="utf-8"
+            )
+            out = Path(tmp) / "out" / "ravis-results.sarif"
+            proc = self._run(
+                tmp, "--format", "sarif", "--output", str(out), "--fail-on", "p0"
+            )
+            self.assertEqual(proc.returncode, 1)
+            self.assertEqual(proc.stdout, "")
+            self.assertTrue(out.exists())
+            text = out.read_text(encoding="utf-8")
+            data = json.loads(text)
+            self.assertEqual(data["version"], "2.1.0")
+            rule_ids = {r["ruleId"] for r in data["runs"][0]["results"]}
+            self.assertIn("RAVIS-SEC-001", rule_ids)
+            self.assertNotIn(SECRET_OPENAI, text)
+
+    def test_sarif_output_error_code_on_bad_path(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            build_clean_project(tmp)
+            blocker = Path(tmp) / "not-a-dir"
+            blocker.write_text("x", encoding="utf-8")
+            proc = self._run(
+                tmp,
+                "--format",
+                "sarif",
+                "--output",
+                str(blocker / "ravis.sarif"),
+                "--fail-on",
+                "none",
+            )
+            self.assertEqual(proc.returncode, 2)
 
 
 if __name__ == "__main__":
