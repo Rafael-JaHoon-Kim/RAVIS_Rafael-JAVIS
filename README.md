@@ -69,7 +69,8 @@ RAVIS_Rafael-JAVIS/
 │   └── 02-epistemic-hygiene-protocol.md
 └── insights/                          ← Sat · Sun
     ├── README.md                      ← archive index
-    └── 01-faust-little-prince.md      ← Goethe's *Faust* × *The Little Prince*
+    ├── 01-faust-little-prince.md      ← Goethe's *Faust* × *The Little Prince*
+    └── 02-nexus-siddhartha.md         ← Harari's *Nexus* × Hesse's *Siddhartha*
 ```
 
 ## Roadmap
@@ -78,7 +79,7 @@ RAVIS_Rafael-JAVIS/
   - EU AI Act & Agentic AI Security Checklist v0.1
   - Playbook index, playbook 01 (*From Loop to Spiral Daily Review*), and playbook 02
     (*Epistemic Hygiene & Blind-Spot Mirror Protocol*)
-  - Bilingual insight archive started (issue 01)
+  - Bilingual insight archive started (issues 01–02; new issue every weekend, Sat · Sun)
 - **v0.2 — Open-source CLI scanner (shipped, Dec 2026)**
   - [`eu-ai-security/scanner/ravis_scan.py`](eu-ai-security/scanner/README.md) — a
     zero-dependency Python 3 static scanner with 12 heuristic rules mapped to the
@@ -136,7 +137,7 @@ RAVIS_Rafael-JAVIS/
 - **주간 연재 리듬 (Asia/Seoul)**
   - **월 · 수 · 금** — `eu-ai-security/`: EU AI Act & 에이전트 AI 보안 체크리스트 · 오픈소스 CLI
   - **화 · 목** — `playbooks/`: 실전 프롬프트 · AI OS 워크플로우 플레이북
-  - **토 · 일** — `insights/`: 한·영 독서 통찰 아카이브 (*공유하는 통찰*)
+  - **토 · 일** — `insights/`: 한·영 독서 통찰 아카이브 (*공유하는 통찰*) — 01(파우스트×어린 왕자), 02(넥서스×싯다르타, 2026-12-26)
 - **로드맵**: v0.1 체크리스트 → v0.2 정적 CLI 스캐너 → v0.3 SARIF 2.1.0 · GitHub Actions CI(공개, 2026-12-25) → v0.4 PR 어노테이션·규칙 확장(계획)
 - **면책**: 법률·컴플라이언스 조언이 아닙니다. 규정 판단은 공식 원문과 전문가를 확인하세요.
   개인의 취미 오픈소스 프로젝트이며 어떤 회사와도 무관합니다.

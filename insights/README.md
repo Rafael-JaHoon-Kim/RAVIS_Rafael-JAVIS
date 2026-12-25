@@ -12,16 +12,22 @@ enough to read with a cup of coffee (about 2 minutes).
 | # | Date | Title | Books | Original |
 | --- | --- | --- | --- | --- |
 | 01 | 2026-12-22 | [세계를 소유하려는 인간과 세계를 사랑하려는 인간 / The human who wants to own the world vs. the human who wants to love it](01-faust-little-prince.md) | Goethe's *Faust* × Saint-Exupéry's *The Little Prince* | [Blog](https://m.blog.naver.com/pogandkjh/224519698849) |
+| 02 | 2026-12-26 | [모든 것이 연결되는 시대에 인간은 어떻게 지혜로워지는가 / How do humans become wise in an age when everything is connected?](02-nexus-siddhartha.md) | Yuval Noah Harari's *Nexus* × Hermann Hesse's *Siddhartha* | [Blog](https://m.blog.naver.com/pogandkjh/224516562816) |
 
-New issues are archived on weekends (Asia/Seoul).
+New issues are archived on weekends (Asia/Seoul). Issues with global channel versions
+(YouTube Shorts · TikTok · X) link them in the entry header and in *Source & tags*.
 
 ## How each insight is structured
 
 - **The question** — the core question in one short paragraph, in Korean and English.
+- **Two connections / From Loop to Spiral** (where the issue calls for it) — the two books side
+  by side, then the issue's theme read through the *From Loop to Spiral* grammar.
 - **Three lenses** — *Philosophy*, *AI*, and *Future*: one line each that turns the reading
   into a question for today.
+- **Practice** (where the issue calls for it) — question habits for the AI age and a short
+  wisdom checklist.
 - **Reflection question** — one prompt you can answer in a line.
-- **Source** — the original public post, plus tags.
+- **Source** — the original public post, plus tags and any public channel links.
 
 ## Attribution & license
 
@@ -37,5 +43,6 @@ New issues are archived on weekends (Asia/Seoul).
 아카이브입니다(매주 토·일).
 
 - 각 편은 **질문 → 세 가지 렌즈(철학·AI·미래) → 성찰 질문 → 원글 링크** 구조입니다.
+- 02편: 유발 하라리 『넥서스』 × 헤르만 헤세 『싯다르타』 — 과잉 연결의 시대에 정보와 지혜를 가르는 법.
 - 01편: 괴테 『파우스트』 × 생텍쥐페리 『어린 왕자』 — 소유하려는 인간과 사랑하려는 인간.
 - 모든 편에 원글 공개 링크를 달고, 정리·영문 각색은 저장소의 MIT 라이선스를 따릅니다.
