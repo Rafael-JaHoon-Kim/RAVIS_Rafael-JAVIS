@@ -3,7 +3,7 @@
 **Open Knowledge & Agentic AI Governance**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Status: v0.3](https://img.shields.io/badge/status-v0.3-blue.svg)](https://github.com/Rafael-JaHoon-Kim/RAVIS_Rafael-JAVIS)
+[![Status: v0.4](https://img.shields.io/badge/status-v0.4-blue.svg)](https://github.com/Rafael-JaHoon-Kim/RAVIS_Rafael-JAVIS)
 
 > A small public open-source workshop for people who build with AI and want to do it
 > responsibly: practical **EU AI Act & agentic AI security checklists**, reusable
@@ -52,15 +52,13 @@ New work is published in a weekly rotation (Asia/Seoul):
 RAVIS_Rafael-JAVIS/
 ├── README.md                          ← you are here
 ├── LICENSE                            ← MIT License
-├── .github/workflows/
-│   └── ravis-scan.yml                 ← CI: unit tests + SARIF self-scan
 ├── eu-ai-security/                    ← Mon · Wed · Fri
 │   ├── README.md
 │   ├── checklist-v0.1.md              ← EU AI Act + OWASP checklist (v0.1)
-│   └── scanner/                       ← zero-dep static CLI scanner (v0.3)
-│       ├── README.md                  ← quick start, rule table, SARIF, CI guide
+│   └── scanner/                       ← zero-dep static CLI scanner (v0.4)
+│       ├── README.md                  ← quick start, 16 rules, ignore/suppression, SARIF
 │       ├── ravis_scan.py              ← ravis-scan CLI (stdlib only)
-│       ├── test_ravis_scan.py         ← unittest suite (22 tests)
+│       ├── test_ravis_scan.py         ← unittest suite (29 tests)
 │       └── examples/
 │           └── github-action-example.yml  ← copy-paste workflow with SARIF upload
 ├── playbooks/                         ← Tue · Thu
@@ -85,13 +83,20 @@ RAVIS_Rafael-JAVIS/
   - [`eu-ai-security/scanner/ravis_scan.py`](eu-ai-security/scanner/README.md) — a
     zero-dependency Python 3 static scanner with 12 heuristic rules mapped to the
     RAVIS checklist (text + JSON + Markdown, `--fail-on p0|p1|none` for CI).
-- **v0.3 — SARIF output & GitHub Actions CI (current, 2026-12-25)**
+- **v0.3 — SARIF output & CI example (shipped, 2026-12-25)**
   - `--format sarif` emits SARIF 2.1.0 for GitHub Code Scanning, plus `--output FILE`.
-  - [`.github/workflows/ravis-scan.yml`](.github/workflows/ravis-scan.yml) runs the 22
-    unit tests and a self-scan (SARIF, `--fail-on p0`) on push and pull requests.
   - Copy-paste workflow with Code Scanning upload:
-    [`eu-ai-security/scanner/examples/github-action-example.yml`](eu-ai-security/scanner/examples/github-action-example.yml).
-- **v0.4 (planned)**
+    [`eu-ai-security/scanner/examples/github-action-example.yml`](eu-ai-security/scanner/examples/github-action-example.yml)
+    (copy it to `.github/workflows/ravis-scan.yml` in your repository; it runs the unit
+    tests and a self-scan on push and pull requests).
+- **v0.4 — Ignore support & new agentic security rules (current, 2026-12-28)**
+  - `.ravisignore` + inline `# ravis-ignore: <RULE_ID>` suppression, `--show-ignored`,
+    and a suppressed-count summary in every report.
+  - Four new rules (16 total): insecure deserialization (`RAVIS-EXE-013`), TLS
+    verification disabled (`RAVIS-NET-014`), mutable remote model/prompt fetch or
+    plain HTTP (`RAVIS-SUP-015`), and remote code loading (`RAVIS-SUP-016`).
+  - 29 unit tests; the repository self-scan stays clean.
+- **v0.5 (planned)**
   - Pull-request annotations, broader rule coverage, and a Markdown system-manifest input.
 
 ## How to use this repository
@@ -139,7 +144,7 @@ RAVIS_Rafael-JAVIS/
   - **월 · 수 · 금** — `eu-ai-security/`: EU AI Act & 에이전트 AI 보안 체크리스트 · 오픈소스 CLI
   - **화 · 목** — `playbooks/`: 실전 프롬프트 · AI OS 워크플로우 플레이북
   - **토 · 일** — `insights/`: 한·영 독서 통찰 아카이브 (*공유하는 통찰*) — 01(파우스트×어린 왕자), 02(넥서스×싯다르타, 2026-12-26), 03(연금술사×잃어버린 영혼, 2026-12-27)
-- **로드맵**: v0.1 체크리스트 → v0.2 정적 CLI 스캐너 → v0.3 SARIF 2.1.0 · GitHub Actions CI(공개, 2026-12-25) → v0.4 PR 어노테이션·규칙 확장(계획)
+- **로드맵**: v0.1 체크리스트 → v0.2 정적 CLI 스캐너 → v0.3 SARIF 2.1.0 · CI 예시(2026-12-25) → v0.4 억제(.ravisignore·인라인 주석) 지원 + 에이전트 보안 규칙 4개(규칙 16개, 2026-12-28) → v0.5 PR 어노테이션·규칙 확장(계획)
 - **면책**: 법률·컴플라이언스 조언이 아닙니다. 규정 판단은 공식 원문과 전문가를 확인하세요.
   개인의 취미 오픈소스 프로젝트이며 어떤 회사와도 무관합니다.
 - **라이선스**: MIT License © 2026 Rafael JaHoon Kim

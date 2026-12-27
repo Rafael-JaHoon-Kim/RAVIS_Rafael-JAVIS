@@ -1,4 +1,4 @@
-# RAVIS Scanner — `ravis_scan.py` (v0.3.0)
+# RAVIS Scanner — `ravis_scan.py` (v0.4.0)
 
 A **zero-dependency, Python 3 standard-library-only** static scanner that maps a
 repository to the **RAVIS EU AI Act & Agentic AI Security Checklist v0.1**
@@ -28,6 +28,9 @@ python3 eu-ai-security/scanner/ravis_scan.py path/to/your-ai-project --format ma
 # SARIF 2.1.0 for GitHub Code Scanning (Security tab) — write to a file
 python3 eu-ai-security/scanner/ravis_scan.py . --format sarif --output ravis-results.sarif --fail-on p0
 
+# Show findings that were suppressed by .ravisignore or inline comments
+python3 eu-ai-security/scanner/ravis_scan.py . --show-ignored
+
 # List the rules and their checklist mapping
 python3 eu-ai-security/scanner/ravis_scan.py --list-rules
 ```
@@ -37,18 +40,21 @@ python3 eu-ai-security/scanner/ravis_scan.py --list-rules
 ```text
 python3 ravis_scan.py <target_dir> [--format text|json|markdown|sarif]
                       [--output FILE] [--fail-on p0|p1|none]
+                      [--show-ignored] [--list-rules]
 ```
 
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `--format` | `text` | `text`, `json`, `markdown`, or `sarif` (SARIF 2.1.0) output |
 | `--output` | stdout | Write the report to `FILE` instead of stdout (e.g. `ravis-results.sarif`) |
-| `--fail-on` | `p0` | Exit `1` if a finding at this priority or higher exists: `p0` (P0 only), `p1` (P0 or P1), `none` (always exit `0` unless the scan failed) |
+| `--fail-on` | `p0` | Exit `1` if an active (non-suppressed) finding at this priority or higher exists: `p0` (P0 only), `p1` (P0 or P1), `none` (always exit `0` unless the scan failed) |
+| `--show-ignored` | off | Include suppressed findings in the report instead of only counting them (new in v0.4.0) |
 | `--list-rules` | — | Print the rule catalogue with checklist IDs and exit |
-| `--version` | — | Print `ravis-scan 0.3.0` |
+| `--version` | — | Print `ravis-scan 0.4.0` |
 
-Exit codes: **0** = no finding at or above the threshold, **1** = policy failure
-(findings at/above `--fail-on`), **2** = usage or scan error.
+Exit codes: **0** = no active finding at or above the threshold, **1** = policy failure
+(active findings at/above `--fail-on`), **2** = usage or scan error.
+Suppressed findings never count toward `--fail-on`.
 
 Skipped directories: `.git`, `node_modules`, `venv`/`.venv`, `dist`, `build`, `target`,
 `vendor`, caches, and similar. Binary files and files larger than 1 MB are skipped.
@@ -56,7 +62,7 @@ Secrets are **masked** in output (never printed in full).
 
 ---
 
-## Rules (12 heuristics)
+## Rules (16 heuristics)
 
 Each finding carries the mapped **checklist item ID** (`EAS-xx`), its **priority**
 (`P0` / `P1` / `P2`, aligned with the checklist), file and line (when applicable),
@@ -76,6 +82,10 @@ masked evidence, references (EU AI Act / OWASP / GDPR), and a remediation.
 | `RAVIS-DSC-010` | P0 | `EAS-46` | **Absence (AI projects):** no AI-interaction disclosure in docs (Art. 50). Looks for disclosure / transparency / "you are interacting with an AI" / "AI-generated" / human oversight (English or Korean) in README or other docs | EU AI Act Art. 50(1), 50(5) |
 | `RAVIS-SUP-011` | P1 | `EAS-30` | AI SDK dependency not pinned to an exact version: `openai>=1.0` in `requirements*.txt`, `"openai": "^4"` in `package.json`, unpinned `pyproject.toml` dependency (`==` / exact semver passes) | OWASP LLM04, ASI04; EU AI Act Art. 11 + Annex IV |
 | `RAVIS-GOV-012` | P2 | `EAS-52` | **Absence (AI projects):** no `SECURITY.md` vulnerability disclosure route | EU AI Act Art. 85, 86; ISO/IEC 29147 |
+| `RAVIS-EXE-013` | P0 | `EAS-26` | **Insecure deserialization (new in v0.4.0):** `pickle` / `cPickle` / `_pickle` / `dill` / `joblib` `load(s)`, `pandas.read_pickle`, `marshal.load(s)`, Node `serialize.unserialize`, `torch.load` without `weights_only=True`, and `yaml.load` / `load_all` / `full_load` / `unsafe_load` without `SafeLoader` / `CSafeLoader` / `BaseLoader` | OWASP ASI05, LLM04, LLM10; EU AI Act Art. 15 |
+| `RAVIS-NET-014` | P1 | `EAS-22` | **TLS certificate verification disabled (new in v0.4.0):** `verify=False` / `"verify": false` (Python, JS, YAML), Node `rejectUnauthorized: false` and `NODE_TLS_REJECT_UNAUTHORIZED=0`, `ssl._create_unverified_context`, `ssl.CERT_NONE`, `check_hostname = False`, Go `InsecureSkipVerify: true`, `curl --insecure`, `wget --no-check-certificate` | OWASP ASI07, LLM04, LLM02; GDPR Art. 32; EU AI Act Art. 15 |
+| `RAVIS-SUP-015` | P1 | `EAS-30` | **Mutable remote model/prompt fetch (new in v0.4.0):** Hugging Face URLs pinned to `main` / `master` / `latest` / `HEAD` / `refs/heads/...` (`.../resolve/main/...`), `raw.githubusercontent.com/.../main/...`, `github.com/.../raw|blob/main/...`, `revision="main"`, and `http://` model/prompt/weight/checkpoint URLs (localhost is skipped) | OWASP LLM04, ASI04; EU AI Act Art. 11 + Annex IV |
+| `RAVIS-SUP-016` | P0 | `EAS-30` | **Remote code loading for models (new in v0.4.0):** `trust_remote_code=True` (Python or config), `--trust-remote-code`, and `allow_remote_code` / `enable_remote_code` / `use_remote_code` / `remote_code` set to true | OWASP LLM04, ASI04, ASI05; EU AI Act Art. 15 |
 
 ### How "AI project" is detected
 
@@ -93,6 +103,58 @@ A documentation-only repository (like RAVIS itself) is **not** treated as an AI 
 An "agent project" is an AI project that also shows tool/agent hints (`tools = [...]`,
 `tool_choice`, `@tool`, `mcp.server`, …).
 
+The pattern rules (`SEC-*`, `EXE-*`, `AGT-*`, `NET-014`, `SUP-015`, `SUP-016`) run on
+code and config files regardless of whether the target looks like an AI project.
+
+---
+
+## Suppressing findings (`.ravisignore` and inline comments — new in v0.4.0)
+
+For incremental adoption, specific files or findings can be suppressed without losing
+auditability: every report still shows the **suppressed count**, and `--show-ignored`
+prints the suppressed findings themselves with their suppression source.
+
+### `.ravisignore` at the scan root
+
+```text
+# Path globs (gitignore-style): * matches within one path segment, ** across
+# directories, ? one character, [abc] a character class; a trailing / ignores a
+# directory; ! re-includes a previously ignored path.
+legacy/
+tests/fixtures/**
+!tests/fixtures/keep.py
+
+# Rule-wide suppression (also covers absence findings that have no line number)
+rule:RAVIS-DSC-010
+# rule:all suppresses every rule
+```
+
+- Globs are matched against the path relative to the scan root; a pattern without `/`
+  matches the file name anywhere in the tree. Last matching pattern wins.
+- `rule:RAVIS-XXX-NNN` (or `rule:all`) suppresses that rule repo-wide.
+
+### Inline comments
+
+```python
+os.system(cmd)  # ravis-ignore: RAVIS-EXE-004
+
+# ravis-ignore: RAVIS-EXE-004
+os.system(cmd)
+
+legacy_call()  # ravis-ignore: RAVIS-EXE-003, RAVIS-EXE-004
+generated_call()  # ravis-ignore: all
+```
+
+- `# ravis-ignore: <RULE_ID>` (also recognized with `//`, `/*`, `--`, `;`, `<!--`
+  comment markers) suppresses the named rule on that line. Comma-separate several IDs;
+  `all` or `*` suppresses every rule on the line.
+- A directive on a **comment-only line** also applies to the **next line**, so a comment
+  placed just above a call works for formats that dislike trailing comments.
+- Suppressed findings do not fail `--fail-on`. They are counted as `suppressed` in the
+  summary, and with `--show-ignored` they appear in text, JSON
+  (`suppressed_findings`), Markdown, and SARIF (`suppressions[].kind` = `inSource` for
+  inline directives, `external` for `.ravisignore`).
+
 ---
 
 ## Output examples
@@ -100,9 +162,9 @@ An "agent project" is an AI project that also shows tool/agent hints (`tools = [
 ### `--format text`
 
 ```text
-ravis-scan v0.3.0 — static EU AI Act & agentic-AI security heuristics
+ravis-scan v0.4.0 — static EU AI Act & agentic-AI security heuristics
 Target: demo-ai-app (14 text files scanned · AI project: yes · Agent project: yes)
-Summary: 2 finding(s) — P0: 1, P1: 1, P2: 0
+Summary: 2 finding(s) — P0: 1, P1: 1, P2: 0 · suppressed: 1
 
 [P0] RAVIS-SEC-001 · Hardcoded secret or credential — checklist EAS-25
     file: app.py:12
@@ -119,12 +181,16 @@ Summary: 2 finding(s) — P0: 1, P1: 1, P2: 0
 Heuristic static check only — not legal advice. Complete checklist-v0.1.md for full coverage.
 ```
 
+With `--show-ignored`, a `Suppressed findings (N):` section follows the active findings,
+and each suppressed entry shows `suppressed by: inline: line 14: # ravis-ignore: …` (or
+`.ravisignore: <pattern>`).
+
 ### `--format json`
 
 ```json
 {
   "tool": "ravis-scan",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "target": "demo-ai-app",
   "scanned_files": 14,
   "ai_project": true,
@@ -132,7 +198,9 @@ Heuristic static check only — not legal advice. Complete checklist-v0.1.md for
   "summary": {
     "total": 1,
     "by_priority": {"P0": 1, "P1": 0, "P2": 0},
-    "rules_triggered": ["RAVIS-SEC-001"]
+    "rules_triggered": ["RAVIS-SEC-001"],
+    "suppressed": 0,
+    "suppressed_by_source": {}
   },
   "findings": [
     {
@@ -153,13 +221,18 @@ Heuristic static check only — not legal advice. Complete checklist-v0.1.md for
 }
 ```
 
+With `--show-ignored`, suppressed findings are added under a top-level
+`"suppressed_findings"` array; each suppressed item carries `"suppressed": true` and
+`"suppression": "<source>"`.
+
 ### `--format markdown`
 
-A Markdown report with a summary header, a findings table
-(`| Priority | Rule | Checklist | Location | Finding |`), and a per-finding section with
-checklist question, evidence, references, and remediation.
+A Markdown report with a summary header (`Findings`, `Suppressed (ignored)`), a findings
+table (`| Priority | Rule | Checklist | Location | Finding |`), and a per-finding section
+with checklist question, evidence, references, and remediation. With `--show-ignored`, a
+`## Suppressed findings` table lists each suppressed entry and its suppression source.
 
-### `--format sarif` (SARIF 2.1.0, new in v0.3.0)
+### `--format sarif` (SARIF 2.1.0, v0.3.0+)
 
 A valid **SARIF 2.1.0** document that GitHub Code Scanning (the repository's Security
 tab) can read directly. Same zero dependencies — it is built from the Python standard
@@ -167,8 +240,8 @@ library.
 
 - `$schema` (`https://json.schemastore.org/sarif-2.1.0.json`), `version: "2.1.0"`, one
   `runs[]` entry.
-- `runs[0].tool.driver`: `name` (`ravis-scan`), `version` / `semanticVersion` (`0.3.0`),
-  `informationUri`, and `rules[]` — one descriptor per rule (12) with `id`, `name`,
+- `runs[0].tool.driver`: `name` (`ravis-scan`), `version` / `semanticVersion` (`0.4.0`),
+  `informationUri`, and `rules[]` — one descriptor per rule (16) with `id`, `name`,
   `shortDescription`, `fullDescription`, `help` (text + markdown), `helpUri`,
   `defaultConfiguration.level`, and `properties` (`priority`, `checklistId` = `EAS-xx`,
   `checklistSection`, `checklistQuestion`, `references`, `euAiAct`, `owasp`, `iso`,
@@ -179,6 +252,10 @@ library.
   EU AI Act / OWASP mapping.
 - **Level mapping:** `P0 → error`, `P1 → warning`, `P2 → note`.
 - A clean scan produces `"results": []` — still a complete, valid SARIF file.
+- `runs[0].properties.suppressedTotal` counts suppressed findings. With `--show-ignored`,
+  suppressed findings are appended to `results[]` with a standard `suppressions` array
+  (`kind`: `inSource` for inline directives, `external` for `.ravisignore`, plus
+  `justification`).
 - Secrets remain **masked** in evidence and snippets; full secret values never appear.
 
 ```json
@@ -190,7 +267,7 @@ library.
       "tool": {
         "driver": {
           "name": "ravis-scan",
-          "version": "0.3.0",
+          "version": "0.4.0",
           "informationUri": "https://github.com/Rafael-JaHoon-Kim/RAVIS_Rafael-JAVIS",
           "rules": [
             {
@@ -213,7 +290,8 @@ library.
           ],
           "properties": {"priority": "P0", "checklistId": "EAS-25"}
         }
-      ]
+      ],
+      "properties": {"findingsTotal": 1, "findingsP0": 1, "findingsP1": 0, "findingsP2": 0, "suppressedTotal": 0}
     }
   ]
 }
@@ -231,8 +309,8 @@ python3 eu-ai-security/scanner/ravis_scan.py . --format sarif --output ravis-res
 
 ### GitHub Actions — copy-paste guide
 
-1. Copy [`examples/github-action-example.yml`](examples/github-action-example.yml) into your
-   repository as `.github/workflows/ravis-scan.yml`.
+1. Copy [`examples/github-action-example.yml`](examples/github-action-example.yml) into
+   your repository as `.github/workflows/ravis-scan.yml`.
 2. Either vendor `ravis_scan.py` into your repo (e.g. `tools/ravis_scan.py`, Option A in
    the example) or use Option B, which checks out this public repository and runs the
    scanner from there. No `pip install` step is needed either way.
@@ -244,10 +322,8 @@ python3 eu-ai-security/scanner/ravis_scan.py . --format sarif --output ravis-res
    private repositories without GitHub Advanced Security that step fails. If you lack
    GHAS, delete the `upload-sarif` step and keep the artifact upload.
 
-This repository's own workflow ([`.github/workflows/ravis-scan.yml`](../../.github/workflows/ravis-scan.yml))
-runs the unit tests and a self-scan on every push / pull request. It deliberately uploads
-the SARIF only as an artifact (with `upload-sarif` commented out), so CI stays green
-whether or not Advanced Security is enabled.
+This repository ships the workflow only as the copy-paste example above; no workflow is
+enabled here by default.
 
 ---
 
@@ -257,15 +333,22 @@ whether or not Advanced Security is enabled.
   tests, examples, or comments. Review every finding.
 - **Absence rules are keyword-based.** A single `logger` or "approval" comment satisfies
   them; they indicate presence of a signal, not quality of the control.
+- **Suppression is trust-based.** Anyone who can edit the repository can add an ignore
+  directive or `.ravisignore` entry. Suppressed findings stay visible through the summary
+  count and `--show-ignored`, so reviewers can audit them, but the scanner does not
+  enforce who may suppress.
 - **Language coverage** is mostly Python / JavaScript / TypeScript / shell and common
   config formats (`.json`, `.yaml`, `.toml`, `.ini`, `.cfg`). Other languages are only
   partially covered by the generic secret and agent rules.
 - **Secret detection is pattern-based** and limited to well-known prefixes plus generic
   quoted assignments; entropy-based detection and git-history scanning are out of scope
-  for v0.3.
+  for v0.4.
+- **Context checks are shallow.** `torch.load` / `yaml.load` calls are inspected up to
+  the matching closing parenthesis (600-character window) for a safe-mode keyword;
+  deserialization or TLS settings hidden behind wrappers or variables are not followed.
 - **SARIF output is structural only.** It writes valid SARIF 2.1.0 (rules, results,
-  locations, levels) but does not add code-flow graphs or GitHub-specific `rule.helpUri`
-  to external documentation beyond the checklist link.
+  locations, levels, suppressions) but does not add code-flow graphs or GitHub-specific
+  `rule.helpUri` to external documentation beyond the checklist link.
 - **Docs are not scanned by code rules.** Flag mentions in README/docs do not trigger
   execution or agent rules (secret scanning does cover docs, with placeholder filtering).
 - **No network, no LLM, no runtime analysis, no data-flow analysis.**
@@ -279,10 +362,14 @@ whether or not Advanced Security is enabled.
 python3 -m unittest discover -s eu-ai-security/scanner -v
 ```
 
-22 `unittest` cases cover positive and negative cases for every rule, output formats
-(text / JSON / Markdown / SARIF 2.1.0), SARIF level and rule-index mapping, empty-result
-SARIF, `--output` file writing, exit codes, secret masking, and a clean self-scan of this
-repository. No third-party test dependencies.
+29 `unittest` cases cover positive and negative cases for every rule (including the four
+v0.4.0 rules: insecure deserialization, disabled TLS verification, mutable remote
+model/prompt fetch, remote code loading), inline `# ravis-ignore` and `.ravisignore`
+suppression (path globs, `!` negation, `rule:` suppression, `--show-ignored` across text
+/ JSON / Markdown / SARIF), output formats (text / JSON / Markdown / SARIF 2.1.0), SARIF
+level and rule-index mapping, empty-result SARIF, `--output` file writing, exit codes,
+secret masking, and a clean self-scan of this repository. No third-party test
+dependencies.
 
 ## 한국어 핵심 요약
 
@@ -290,35 +377,60 @@ repository. No third-party test dependencies.
 정적 점검 CLI입니다. 저장소를 훑어 `checklist-v0.1.md`(52개 항목)의 해당 ID·우선순위
 (P0/P1/P2)와 함께 결과를 보여 줍니다.
 
-- **실행**: `python3 eu-ai-security/scanner/ravis_scan.py <대상폴더> [--format text|json|markdown|sarif] [--output FILE] [--fail-on p0|p1|none]`
-- **SARIF 2.1.0 (v0.3.0)**: `--format sarif`는 GitHub Code Scanning(Security 탭)이 바로 읽는
+- **실행**: `python3 eu-ai-security/scanner/ravis_scan.py <대상폴더> [--format text|json|markdown|sarif] [--output FILE] [--fail-on p0|p1|none] [--show-ignored]`
+- **v0.4.0 (2026-12-28)**: 에이전트·LLM 공급망/런타임 규칙 4개 추가(총 16개)와 억제(ignore)
+  지원.
+  - `RAVIS-EXE-013` (P0, EAS-26): 안전하지 않은 역직렬화 — `pickle`/`dill`/`joblib`/`marshal`
+    로드, `torch.load`(`weights_only=True` 없음), `yaml.load`(`SafeLoader` 없음) 등
+  - `RAVIS-NET-014` (P1, EAS-22): TLS 인증서 검증 비활성화 — `verify=False`,
+    `rejectUnauthorized: false`, `ssl.CERT_NONE`, `InsecureSkipVerify` 등
+  - `RAVIS-SUP-015` (P1, EAS-30): 가변 참조(`main`/`latest`)·평문 HTTP로 원격 모델·프롬프트
+    내려받기
+  - `RAVIS-SUP-016` (P0, EAS-30): 모델 로딩 시 원격 코드 실행 허용
+    (`trust_remote_code=True`, `--trust-remote-code`, `allow_remote_code=True` 등)
+- **억제(ignore)**: 스캔 루트의 `.ravisignore`에 경로 글롭(`legacy/`, `tests/**`,
+  `!keep.py`, `rule:RAVIS-DSC-010`)을 적거나, 코드에 `# ravis-ignore: RAVIS-EXE-004`
+  인라인 주석을 달아 특정 규칙을 억제합니다. 억제된 항목은 `--fail-on` 실패에 포함되지
+  않지만 리포트 요약에 `suppressed` 건수로 항상 표시되고, `--show-ignored`를 주면
+  억제된 항목 자체도(output: text/JSON/Markdown/SARIF) 보여 줍니다.
+- **SARIF 2.1.0**: `--format sarif`는 GitHub Code Scanning(Security 탭)이 바로 읽는
   SARIF 2.1.0 JSON을 출력합니다. P0→`error`, P1→`warning`, P2→`note`, 규칙별 `EAS-xx`·EU AI Act·
   OWASP 매핑이 `properties`에 들어가고, `--output ravis-results.sarif`로 파일로 저장합니다.
   외부 의존성은 여전히 0개(Python 3 표준 라이브러리만)입니다.
-- **GitHub Actions**: 저장소의 `.github/workflows/ravis-scan.yml`이 테스트와 자체 스캔을 돌리고,
-  다른 저장소에 그대로 복붙할 예시는 `scanner/examples/github-action-example.yml`에 있습니다.
-  `upload-sarif`는 GitHub Code Scanning(GHAS)이 켜져 있어야 동작하므로, 꺼진 저장소에서는
-  아티팩트 업로드만 남기고 그 단계를 지우면 CI가 실패하지 않습니다.
-- **규칙 12개**:
-  - 하드코딩된 API 키·시크릿(`SEC-001`), 저장소에 커밋된 `.env`·키 파일(`SEC-002`)
-  - `eval`/`exec`·`new Function`(`EXE-003`), `shell=True`·`os.system` 류 셸 실행(`EXE-004`)
-  - 에이전트 권한 우회 플래그(`AGT-005`), 와일드카드 도구 권한(`AGT-006`)
-  - 에이전트 프로젝트의 사람 승인·킬스위치 신호 부재(`HUM-007`), 프롬프트 파일의
-    신뢰할 수 없는 입력 경계 문구 부재(`PRM-008`)
-  - AI 프로젝트의 감사 로그·트레이스 신호 부재(`LOG-009`), AI 상호작용 고지 부재
-    (`DSC-010`, EU AI Act 제50조)
-  - AI SDK 버전 미고정(`SUP-011`), `SECURITY.md` 취약점 신고 경로 부재(`GOV-012`)
+- **GitHub Actions**: 다른 저장소에 그대로 복붙할 예시는
+  `scanner/examples/github-action-example.yml`에 있습니다. `upload-sarif`는 GitHub Code
+  Scanning(GHAS)이 켜져 있어야 동작하므로, 꺼진 저장소에서는 아티팩트 업로드만 남기고 그
+  단계를 지우면 CI가 실패하지 않습니다. 이 저장소 자체에는 워크플로가 활성화되어 있지
+  않습니다.
+- **규칙 16개** (기존 12개 + v0.4.0 4개): 하드코딩된 API 키·시크릿(`SEC-001`), 커밋된
+  `.env`·키 파일(`SEC-002`), `eval`/`exec`·`new Function`(`EXE-003`), `shell=True`·`os.system`
+  류 셸 실행(`EXE-004`), 에이전트 권한 우회 플래그(`AGT-005`), 와일드카드 도구 권한
+  (`AGT-006`), 사람 승인·킬스위치 신호 부재(`HUM-007`), 프롬프트 파일의 신뢰할 수 없는
+  입력 경계 문구 부재(`PRM-008`), 감사 로그 신호 부재(`LOG-009`), AI 상호작용 고지 부재
+  (`DSC-010`), AI SDK 버전 미고정(`SUP-011`), `SECURITY.md` 부재(`GOV-012`), 안전하지 않은
+  역직렬화(`EXE-013`), TLS 검증 비활성화(`NET-014`), 가변 원격 참조·평문 HTTP
+  (`SUP-015`), 원격 코드 로딩(`SUP-016`).
 - **출력 안전**: 탐지된 시크릿 값은 마스킹(`sk-p…[redacted:N chars]`)되어 출력됩니다.
-- **종료 코드**: `--fail-on p0`이면 P0 이슈가 있을 때 1, 없으면 0 (CI 연동용).
-- **테스트**: `python3 -m unittest discover -s eu-ai-security/scanner -v` (22개 통과).
+- **종료 코드**: `--fail-on p0`이면 활성(억제되지 않은) P0 이슈가 있을 때 1, 없으면 0
+  (CI 연동용). 억제된 항목은 실패에 포함되지 않습니다.
+- **테스트**: `python3 -m unittest discover -s eu-ai-security/scanner -v` (29개 통과).
 - **면책**: 규칙 기반 **휴리스틱 정적 점검**이며 법률 자문·보안 보증·컴플라이언스 인증이
   아닙니다. 발견 항목은 사람이 검토하고, 최종 판단은 체크리스트와 공식 원문으로 하세요.
 
 ## Changelog
 
+- **v0.4.0 (2026-12-28)** — Four new agentic/LLM supply-chain & runtime rules (16 rules
+  total): `RAVIS-EXE-013` insecure deserialization, `RAVIS-NET-014` TLS verification
+  disabled, `RAVIS-SUP-015` mutable remote model/prompt ref or plain HTTP,
+  `RAVIS-SUP-016` remote code loading (`trust_remote_code`). Suppression support:
+  `.ravisignore` (path globs with `!` negation, `rule:` repo-wide suppression), inline
+  `# ravis-ignore: <RULE_ID>` (same line or comment-only line above, comma-separated IDs,
+  `all`), `--show-ignored` flag across text/JSON/Markdown/SARIF, and a `suppressed`
+  count (plus `suppressed_by_source`) in every summary. 29 unit tests. Still zero
+  dependencies.
 - **v0.3.0 (2026-12-25)** — SARIF 2.1.0 output (`--format sarif`) with GitHub Code Scanning
-  mappings, `--output FILE` option, `.github/workflows/ravis-scan.yml` CI workflow (unit
-  tests + self-scan), copy-paste example in `examples/github-action-example.yml`, 22 unit
-  tests. Still zero dependencies (Python 3 standard library only).
+  mappings, `--output FILE` option, copy-paste workflow example in
+  `examples/github-action-example.yml`, 22 unit tests. Still zero dependencies (Python 3
+  standard library only).
 - **v0.2.0 (2026-12-23)** — Initial public release: 12-rule static scanner mapped to
   `checklist-v0.1.md`, text/JSON/Markdown output, `--fail-on` exit policy, 17 unit tests.

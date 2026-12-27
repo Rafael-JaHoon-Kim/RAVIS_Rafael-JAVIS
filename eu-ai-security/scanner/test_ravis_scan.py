@@ -31,6 +31,29 @@ SECRET_OPENAI = "sk-" + "proj-" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4"
 SECRET_GH = "gh" + "p_" + "9f8e7d6c5b4a39281706f5e4d3c2b1a0F1E2"
 SECRET_AWS = "AK" + "IA" + "Z7Q2W8E4R6T1Y5U9"
 
+# v0.4.0 fixture pieces (also kept split so the self-scan stays clean).
+PICKLE_LOADS = "pick" + "le.loads("
+TORCH_LOAD = "torch." + "load("
+YAML_LOAD = "yaml." + "load("
+YAML_SAFE_LOAD = "yaml." + "safe_load("
+TRUST_RC = "trust_" + "remote_code"
+ALLOW_RC = "allow_remote_" + "code"
+VERIFY_FALSE = "verify=" + "False"
+VERIFY_TRUE = "verify=" + "True"
+HF_MAIN_URL = (
+    "https://hugging"
+    + "face.co/org/model/resolve/"
+    + "main/model.safetensors"
+)
+GITHUB_MAIN_URL = (
+    "https://raw.github"
+    + "usercontent.com/org/repo/"
+    + "main/prompts/system.md"
+)
+PLAIN_HTTP_MODEL = "http" + "://models.example.com/weights/download"
+LOCAL_HTTP_MODEL = "http" + "://localhost:11434/api/generate"
+IGNORE_MARK = "# ravis-" + "ignore: "
+
 
 def write(root, rel, content):
     path = Path(root) / rel
@@ -296,7 +319,7 @@ class CliTests(unittest.TestCase):
             self.assertEqual(proc.returncode, 0, proc.stderr)
             data = json.loads(proc.stdout)
             self.assertEqual(data["summary"]["total"], 0)
-            self.assertEqual(data["version"], "0.3.0")
+            self.assertEqual(data["version"], "0.4.0")
             self.assertTrue(data["ai_project"])
 
             leak = Path(tmp) / "leak.py"
@@ -328,7 +351,7 @@ class CliTests(unittest.TestCase):
         self.assertEqual(proc.returncode, 0)
         for rule_id in ("RAVIS-SEC-001", "RAVIS-EXE-003", "RAVIS-DSC-010"):
             self.assertIn(rule_id, proc.stdout)
-        self.assertEqual(len(ravis_scan.RULES), 12)
+        self.assertEqual(len(ravis_scan.RULES), 16)
 
     def test_repository_self_scan_is_clean(self):
         result = ravis_scan.scan_path(REPO_ROOT)
@@ -362,13 +385,13 @@ class SarifTests(unittest.TestCase):
             run = payload["runs"][0]
             driver = run["tool"]["driver"]
             self.assertEqual(driver["name"], "ravis-scan")
-            self.assertEqual(driver["version"], "0.3.0")
-            self.assertEqual(driver["semanticVersion"], "0.3.0")
+            self.assertEqual(driver["version"], "0.4.0")
+            self.assertEqual(driver["semanticVersion"], "0.4.0")
             self.assertTrue(driver["informationUri"].startswith("https://"))
 
             rules = driver["rules"]
             self.assertEqual(len(rules), len(ravis_scan.RULES))
-            self.assertEqual(len(rules), 12)
+            self.assertEqual(len(rules), 16)
             rule_by_id = {r["id"]: r for r in rules}
             for rule in ravis_scan.RULES:
                 self.assertIn(rule.id, rule_by_id)
@@ -437,7 +460,7 @@ class SarifTests(unittest.TestCase):
             self.assertEqual(run["results"], [])
             self.assertEqual(payload["version"], "2.1.0")
             self.assertEqual(run["properties"]["findingsTotal"], 0)
-            self.assertEqual(len(run["tool"]["driver"]["rules"]), 12)
+            self.assertEqual(len(run["tool"]["driver"]["rules"]), 16)
 
     def test_sarif_cli_and_output_file(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -480,6 +503,243 @@ class SarifTests(unittest.TestCase):
                 "none",
             )
             self.assertEqual(proc.returncode, 2)
+
+
+class NewRuleTests(unittest.TestCase):
+    def test_insecure_deserialization_flagged_and_safe_modes_ignored(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lines = [
+                "import " + "pick" + "le, yaml, torch",  # 1
+                "blob = " + PICKLE_LOADS + "data)",  # 2 flagged
+                "obj = " + TORCH_LOAD + "path)",  # 3 flagged
+                "safe = "
+                + TORCH_LOAD
+                + "path, weights_only="
+                + "True)",  # 4 ok
+                "cfg = " + YAML_LOAD + "text)",  # 5 flagged
+                "cfg2 = "
+                + YAML_LOAD
+                + "text, Loader=yaml."
+                + "SafeLoader)",  # 6 ok
+                "cfg3 = " + YAML_SAFE_LOAD + "text)",  # 7 ok
+            ]
+            write(tmp, "app.py", "\n".join(lines) + "\n")
+            result = ravis_scan.scan_path(Path(tmp))
+            deser = [f for f in result.findings if f.rule_id == "RAVIS-EXE-013"]
+            self.assertEqual(sorted(f.line for f in deser), [2, 3, 5])
+            for f in deser:
+                self.assertEqual(f.priority, "P0")
+                self.assertEqual(f.checklist_id, "EAS-26")
+                self.assertEqual(f.checklist_section, "3. Tool / Permission Boundaries")
+                self.assertIn("OWASP ASI05 Unexpected Code Execution", f.refs)
+
+    def test_tls_verification_disabled_flagged(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lines = [
+                "import requests, ssl",  # 1
+                "requests.get(url, " + VERIFY_FALSE + ")",  # 2 flagged
+                "requests.get(url, " + VERIFY_TRUE + ")",  # 3 ok
+                "requests.get(url)",  # 4 ok
+                "ctx = ssl." + "_create_unverified_" + "context()",  # 5 flagged
+                "mode = ssl." + "CERT_" + "NONE",  # 6 flagged
+                'header = "rejectUnauthorized": ' + "false",  # 7 flagged
+                "self.verify = " + "False",  # 8 flagged (attribute form)
+            ]
+            write(tmp, "client.py", "\n".join(lines) + "\n")
+            result = ravis_scan.scan_path(Path(tmp))
+            tls = [f for f in result.findings if f.rule_id == "RAVIS-NET-014"]
+            self.assertEqual(sorted(f.line for f in tls), [2, 5, 6, 7, 8])
+            for f in tls:
+                self.assertEqual(f.priority, "P1")
+                self.assertEqual(f.checklist_id, "EAS-22")
+
+    def test_mutable_remote_model_or_prompt_fetch_flagged(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            pinned = "9f8e7d6c5b4a39281706f5e4d3c2b1a0F1E2A3B4"
+            lines = [
+                'HF = "' + HF_MAIN_URL + '"',  # 1 flagged
+                'HF_PINNED = "https://huggingface.co/org/model/resolve/'
+                + pinned
+                + '/model.safetensors"',  # 2 ok
+                "REV = revision=" + '"' + "main" + '"',  # 3 flagged
+                "REV_PINNED = revision=" + '"' + pinned + '"',  # 4 ok
+                'PROMPT = "' + GITHUB_MAIN_URL + '"',  # 5 flagged
+                'PROMPT_PINNED = "https://raw.githubusercontent.com/org/repo/'
+                + pinned
+                + '/prompts/system.md"',  # 6 ok
+                'MODEL = "' + PLAIN_HTTP_MODEL + '"',  # 7 flagged
+                'LOCAL_MODEL = "' + LOCAL_HTTP_MODEL + '"',  # 8 ok (localhost)
+            ]
+            write(tmp, "fetch.py", "\n".join(lines) + "\n")
+            result = ravis_scan.scan_path(Path(tmp))
+            fetch = [f for f in result.findings if f.rule_id == "RAVIS-SUP-015"]
+            self.assertEqual(sorted(f.line for f in fetch), [1, 3, 5, 7])
+            for f in fetch:
+                self.assertEqual(f.priority, "P1")
+                self.assertEqual(f.checklist_id, "EAS-30")
+
+    def test_remote_code_loading_flagged(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lines = [
+                "model = AutoModel.from_pretrained(name, "
+                + TRUST_RC
+                + "="
+                + "True)",  # 1 flagged
+                "served = serve(model, " + ALLOW_RC + "=" + "True)",  # 2 flagged
+                'flags = ["--trust-' + 'remote-code"]',  # 3 flagged
+                "model2 = AutoModel.from_pretrained(name, "
+                + TRUST_RC
+                + "="
+                + "False)",  # 4 ok
+            ]
+            write(tmp, "serve.py", "\n".join(lines) + "\n")
+            result = ravis_scan.scan_path(Path(tmp))
+            rc = [f for f in result.findings if f.rule_id == "RAVIS-SUP-016"]
+            self.assertEqual(sorted(f.line for f in rc), [1, 2, 3])
+            for f in rc:
+                self.assertEqual(f.priority, "P0")
+                self.assertEqual(f.checklist_id, "EAS-30")
+
+
+class SuppressionTests(unittest.TestCase):
+    def _run(self, *args):
+        return subprocess.run(
+            [sys.executable, str(SCANNER), *args],
+            capture_output=True,
+            text=True,
+        )
+
+    def test_inline_ignore_suppresses_same_line_and_next_line(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lines = [
+                "import os",  # 1
+                IGNORE_MARK + "RAVIS-EXE-004",  # 2 comment-only -> lines 2-3
+                "os." + "system(cmd)",  # 3 suppressed (next line)
+                "os." + "popen(cmd)  " + IGNORE_MARK + "RAVIS-EXE-004",  # 4 suppressed
+                "os." + "popen(cmd2)",  # 5 active
+                "os." + "system(cmd3)  " + IGNORE_MARK + "RAVIS-SEC-001",  # 6 active
+                "os." + "system(cmd4)  " + IGNORE_MARK + "all",  # 7 suppressed
+            ]
+            write(tmp, "app.py", "\n".join(lines) + "\n")
+            result = ravis_scan.scan_path(Path(tmp))
+            active = [f for f in result.findings if f.rule_id == "RAVIS-EXE-004"]
+            self.assertEqual(sorted(f.line for f in active), [5, 6])
+            self.assertEqual(len(result.suppressed), 3)
+            for f in result.suppressed:
+                self.assertEqual(f.rule_id, "RAVIS-EXE-004")
+                self.assertTrue(f.suppressed)
+                self.assertTrue((f.suppression or "").startswith("inline:"))
+            summary = result.summary()
+            self.assertEqual(summary["total"], 2)
+            self.assertEqual(summary["suppressed"], 3)
+            self.assertEqual(summary["suppressed_by_source"], {"inline": 3})
+
+    def test_ravisignore_path_globs_and_rule_suppression(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            write(
+                tmp,
+                ".ravisignore",
+                "# legacy ignore list\n"
+                "\n"
+                "legacy/\n"
+                "tests/fixtures/**\n"
+                "!tests/fixtures/keep.py\n"
+                "rule:RAVIS-DSC-010\n",
+            )
+            write(tmp, "legacy/old.py", "import os\nos." + "system(cmd)\n")
+            write(tmp, "tests/fixtures/case.py", "import os\nos." + "system(cmd)\n")
+            write(tmp, "tests/fixtures/keep.py", "import os\nos." + "system(cmd)\n")
+            write(tmp, "app.py", OPENAI_IMPORT + "client = openai.OpenAI()\n")
+            result = ravis_scan.scan_path(Path(tmp))
+
+            exe = [f for f in result.findings if f.rule_id == "RAVIS-EXE-004"]
+            self.assertEqual([f.file for f in exe], ["tests/fixtures/keep.py"])
+
+            sup_exe = sorted(
+                f.file for f in result.suppressed if f.rule_id == "RAVIS-EXE-004"
+            )
+            self.assertEqual(sup_exe, ["legacy/old.py", "tests/fixtures/case.py"])
+            for f in result.suppressed:
+                if f.rule_id == "RAVIS-EXE-004":
+                    self.assertTrue((f.suppression or "").startswith(".ravisignore:"))
+
+            # Repo-wide rule suppression covers an absence finding without a line.
+            self.assertNotIn("RAVIS-DSC-010", {f.rule_id for f in result.findings})
+            dsc = [f for f in result.suppressed if f.rule_id == "RAVIS-DSC-010"]
+            self.assertEqual(len(dsc), 1)
+            self.assertEqual(dsc[0].suppression, ".ravisignore: rule:RAVIS-DSC-010")
+
+            # SARIF marks .ravisignore suppressions as external; hidden by default.
+            sarif_hidden = json.loads(ravis_scan.render_sarif(result))
+            run_hidden = sarif_hidden["runs"][0]
+            self.assertEqual(run_hidden["properties"]["suppressedTotal"], 3)
+            self.assertFalse(
+                any("suppressions" in r for r in run_hidden["results"])
+            )
+            sarif_shown = json.loads(
+                ravis_scan.render_sarif(result, show_ignored=True)
+            )
+            sup_results = [
+                r
+                for r in sarif_shown["runs"][0]["results"]
+                if "suppressions" in r
+            ]
+            self.assertEqual(len(sup_results), 3)
+            for r in sup_results:
+                self.assertEqual(r["suppressions"][0]["kind"], "external")
+
+    def test_show_ignored_flag_and_exit_code(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            build_clean_project(tmp)
+            write(
+                tmp,
+                "shell.py",
+                "import os\nos." + "system(cmd)  " + IGNORE_MARK + "RAVIS-EXE-004\n",
+            )
+            # Without --show-ignored: no active finding, exit 0, suppressed counted.
+            proc = self._run(tmp, "--format", "json", "--fail-on", "p0")
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            data = json.loads(proc.stdout)
+            self.assertEqual(data["summary"]["total"], 0)
+            self.assertEqual(data["summary"]["suppressed"], 1)
+            self.assertNotIn("suppressed_findings", data)
+
+            # With --show-ignored: suppressed finding included, exit code unchanged.
+            proc = self._run(
+                tmp, "--format", "json", "--fail-on", "p0", "--show-ignored"
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            data = json.loads(proc.stdout)
+            self.assertEqual(len(data["suppressed_findings"]), 1)
+            sf = data["suppressed_findings"][0]
+            self.assertEqual(sf["rule_id"], "RAVIS-EXE-004")
+            self.assertTrue(sf["suppressed"])
+            self.assertTrue(sf["suppression"].startswith("inline:"))
+
+            proc = self._run(tmp, "--format", "text", "--fail-on", "none")
+            self.assertIn("suppressed: 1", proc.stdout)
+            self.assertNotIn("Suppressed findings", proc.stdout)
+            proc = self._run(
+                tmp, "--format", "text", "--fail-on", "none", "--show-ignored"
+            )
+            self.assertIn("Suppressed findings", proc.stdout)
+            self.assertIn("suppressed by:", proc.stdout)
+
+            proc = self._run(
+                tmp, "--format", "markdown", "--fail-on", "none", "--show-ignored"
+            )
+            self.assertIn("## Suppressed findings", proc.stdout)
+
+            proc = self._run(
+                tmp, "--format", "sarif", "--fail-on", "p0", "--show-ignored"
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            payload = json.loads(proc.stdout)
+            run = payload["runs"][0]
+            self.assertEqual(run["properties"]["suppressedTotal"], 1)
+            self.assertEqual(len(run["results"]), 1)
+            self.assertEqual(run["results"][0]["ruleId"], "RAVIS-EXE-004")
+            self.assertEqual(run["results"][0]["suppressions"][0]["kind"], "inSource")
 
 
 if __name__ == "__main__":

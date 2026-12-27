@@ -1,12 +1,17 @@
 #!/usr/bin/env python3
-"""RAVIS Scan v0.3 — zero-dependency heuristic static scanner.
+"""RAVIS Scan v0.4 — zero-dependency heuristic static scanner.
 
 Maps a small set of static checks on a repository to the RAVIS
 EU AI Act & Agentic AI Security Checklist (checklist-v0.1.md, 52 items).
 
 Usage:
     python3 ravis_scan.py <target_dir> [--format text|json|markdown|sarif]
-                          [--output FILE] [--fail-on p0|p1|none] [--list-rules]
+                          [--output FILE] [--fail-on p0|p1|none]
+                          [--show-ignored] [--list-rules]
+
+Suppression: add path globs or `rule:RAVIS-...` lines to `.ravisignore` at the scan
+root, or put an inline comment such as `# ravis-ignore: RAVIS-EXE-004` on the flagged
+line (or on a comment-only line just above it).
 
 This is a heuristic static check, not legal advice and not a security guarantee.
 Only the Python 3 standard library is used.
@@ -22,9 +27,10 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Iterable, Iterator
+from urllib.parse import urlsplit
 
 TOOL_NAME = "ravis-scan"
-TOOL_VERSION = "0.3.0"
+TOOL_VERSION = "0.4.0"
 
 # SARIF 2.1.0 static properties (v0.3.0).
 SARIF_SCHEMA = "https://json.schemastore.org/sarif-2.1.0.json"
@@ -52,6 +58,10 @@ CHECKLIST_ITEMS: dict[str, dict[str, str]] = {
     "EAS-21": {
         "section": "3. Tool / Permission Boundaries",
         "question": "Do shell, file, and browser tools run in a sandbox with allow-lists?",
+    },
+    "EAS-22": {
+        "section": "3. Tool / Permission Boundaries",
+        "question": "Are agent, MCP, and A2A trust boundaries authenticated and pinned?",
     },
     "EAS-23": {
         "section": "3. Tool / Permission Boundaries",
@@ -296,6 +306,81 @@ RULES: tuple[Rule, ...] = (
         ),
         kind="absence",
     ),
+    Rule(
+        id="RAVIS-EXE-013",
+        title="Insecure deserialization of untrusted data (pickle / YAML / torch)",
+        priority="P0",
+        checklist_id="EAS-26",
+        refs=(
+            "OWASP ASI05 Unexpected Code Execution",
+            "OWASP LLM04 Supply Chain",
+            "OWASP LLM10 Improper Output Handling",
+            "EU AI Act Art. 15",
+        ),
+        remediation=(
+            "Do not deserialize untrusted files, model artifacts, or model output with "
+            "native object serialization. Use JSON or another data-only format; if a "
+            "native loader is unavoidable, restrict it to a trusted, integrity-checked "
+            "artifact and use the safe mode (yaml.safe_load, torch.load with "
+            "weights_only)."
+        ),
+        kind="pattern",
+    ),
+    Rule(
+        id="RAVIS-NET-014",
+        title="TLS certificate verification disabled",
+        priority="P1",
+        checklist_id="EAS-22",
+        refs=(
+            "OWASP ASI07 Insecure Inter-Agent Communication",
+            "OWASP LLM04 Supply Chain",
+            "OWASP LLM02 Sensitive Information Disclosure",
+            "GDPR Art. 32",
+            "EU AI Act Art. 15",
+        ),
+        remediation=(
+            "Remove the certificate-verification override and use the system trust "
+            "store or an explicit CA bundle. Keep TLS verification enabled for every "
+            "model, MCP, and tool endpoint so prompts, outputs, and credentials cannot "
+            "be read or altered in transit (EAS-22)."
+        ),
+        kind="pattern",
+    ),
+    Rule(
+        id="RAVIS-SUP-015",
+        title="Remote model or prompt fetched from a mutable ref or plain HTTP",
+        priority="P1",
+        checklist_id="EAS-30",
+        refs=(
+            "OWASP LLM04 Supply Chain",
+            "OWASP ASI04 Agentic Supply Chain Vulnerabilities",
+            "EU AI Act Art. 11 + Annex IV (high-risk)",
+        ),
+        remediation=(
+            "Pin remote models, adapters, and prompt files to an immutable commit hash "
+            "or content digest instead of a branch name, fetch them over HTTPS, and "
+            "record the pinned hash in the AI-BOM (EAS-30)."
+        ),
+        kind="pattern",
+    ),
+    Rule(
+        id="RAVIS-SUP-016",
+        title="Remote code execution enabled for model loading (trust_remote_code)",
+        priority="P0",
+        checklist_id="EAS-30",
+        refs=(
+            "OWASP LLM04 Supply Chain",
+            "OWASP ASI04 Agentic Supply Chain Vulnerabilities",
+            "OWASP ASI05 Unexpected Code Execution",
+            "EU AI Act Art. 15",
+        ),
+        remediation=(
+            "Do not execute custom code downloaded from a model repository at runtime. "
+            "Download and review the snapshot, pin it by hash, load it from a local or "
+            "trusted package path, and record the provenance in the AI-BOM (EAS-30)."
+        ),
+        kind="pattern",
+    ),
 )
 
 RULE_BY_ID: dict[str, Rule] = {r.id: r for r in RULES}
@@ -484,6 +569,252 @@ WILDCARD_TOOL_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ),
 )
 
+# ---------------------------------------------------------------------------
+# Detection patterns added in v0.4.0 (agentic supply-chain & runtime)
+# ---------------------------------------------------------------------------
+
+# RAVIS-EXE-013 — insecure deserialization. Native object loaders that can
+# execute code when fed untrusted files, model artifacts, or model output.
+DESERIALIZATION_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    (
+        "python-pickle",
+        re.compile(r"\b(?:pickle|cPickle|_pickle|dill|joblib)\.loads?\s*\("),
+    ),
+    ("pandas-read-pickle", re.compile(r"\b(?:pd|pandas)\.read_pickle\s*\(")),
+    ("python-marshal", re.compile(r"\bmarshal\.loads?\s*\(")),
+    ("node-serialize", re.compile(r"\bserialize\.unserialize\s*\(")),
+)
+# torch.load / yaml.load* are flagged unless the call uses the safe mode.
+TORCH_LOAD_RE = re.compile(r"\btorch\.load\s*\(")
+TORCH_SAFE_RE = re.compile(r"weights_only\s*=\s*True\b")
+YAML_LOAD_RE = re.compile(
+    r"\byaml\.(?:load|load_all|full_load|unsafe_load|unsafe_load_all)\s*\("
+)
+YAML_SAFE_RE = re.compile(
+    r"\b(?:CSafeLoader|SafeLoader|CBaseLoader|BaseLoader)\b"
+)
+
+# RAVIS-NET-014 — TLS certificate verification disabled.
+TLS_VERIFY_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("tls-verify-disabled", re.compile(r"(?i)\bverify\b[\"']?\s*[:=]\s*false\b")),
+    (
+        "node-reject-unauthorized-false",
+        re.compile(r"(?i)\brejectUnauthorized[\"']?\s*:\s*false\b"),
+    ),
+    (
+        "node-tls-reject-unauthorized-env",
+        re.compile(r"(?i)\bNODE_TLS_REJECT_UNAUTHORIZED\b[^\n=:]{0,6}[:=]\s*[\"']?0\b"),
+    ),
+    (
+        "python-unverified-ssl-context",
+        re.compile(
+            r"(?i)(?:_create_unverified_context\s*\(|\bCERT_NONE\b|\bcheck_hostname\s*=\s*False\b)"
+        ),
+    ),
+    ("go-insecure-skip-verify", re.compile(r"(?i)\bInsecureSkipVerify\s*:\s*true\b")),
+    ("curl-insecure", re.compile(r"(?i)\bcurl\b[^\n]*\s--insecure\b")),
+    (
+        "wget-no-check-certificate",
+        re.compile(r"(?i)\bwget\b[^\n]*--no-check-certificate\b"),
+    ),
+)
+
+# RAVIS-SUP-015 — mutable remote model/prompt fetch + plain-HTTP asset fetch.
+MUTABLE_REMOTE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    (
+        "mutable-huggingface-ref",
+        re.compile(
+            r"(?i)\b(?:huggingface\.co|hf\.co)/[^\s\"'`<>]+/resolve/(?:main|master|latest|HEAD|refs/heads/[^\s\"'`<>]+)"
+        ),
+    ),
+    (
+        "mutable-github-raw-url",
+        re.compile(
+            r"(?i)(?:\braw\.githubusercontent\.com/[^\s\"'`<>]+/(?:main|master|latest|HEAD|refs/heads/[^\s\"'`<>]+)/|"
+            r"\bgithub\.com/[^\s\"'`<>]+/(?:raw|blob)/(?:main|master|latest|HEAD)/)"
+        ),
+    ),
+    (
+        "mutable-revision-arg",
+        re.compile(
+            r"(?i)\brevision\s*=\s*[\"'](?:main|master|latest|HEAD|refs/heads/[^\"']+)[\"']"
+        ),
+    ),
+)
+PLAINTEXT_HTTP_RE = re.compile(r"(?i)\bhttp://[^\s\"'`<>]+")
+REMOTE_ASSET_HINT_RE = re.compile(
+    r"(?i)\b(?:from_pretrained|hf_hub_download|snapshot_download|model|models|"
+    r"prompt|prompts|weights|checkpoint|lora|adapter|gguf|safetensors)\b"
+)
+LOCAL_HTTP_HOSTS = {"localhost", "127.0.0.1", "0.0.0.0", "::1", "[::1]"}
+
+# RAVIS-SUP-016 — remote code execution enabled for model loading.
+REMOTE_CODE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    (
+        "trust-remote-code-flag",
+        re.compile(r"(?i)--trust[-_]remote[-_]code\b"),
+    ),
+    (
+        "trust-remote-code-assign",
+        re.compile(r"(?i)\btrust_remote_code[\"']?\s*[:=]\s*true\b"),
+    ),
+    (
+        "other-remote-code-assign",
+        re.compile(
+            r"(?i)\b(?:allow_remote_code|enable_remote_code|use_remote_code|remote_code)[\"']?\s*[:=]\s*true\b"
+        ),
+    ),
+)
+
+# ---------------------------------------------------------------------------
+# Suppression: `.ravisignore` file and inline `ravis-ignore` comments (v0.4.0)
+# ---------------------------------------------------------------------------
+
+INLINE_IGNORE_RE = re.compile(
+    r"(?:#|//|/\*|--|;|<!--)\s*ravis-ignore\s*:\s*([^\n]*)",
+    re.IGNORECASE,
+)
+IGNORE_TOKEN_RE = re.compile(r"RAVIS-[A-Za-z]+-\d+|ALL|\*", re.IGNORECASE)
+
+
+@dataclass(frozen=True)
+class IgnorePathRule:
+    raw: str
+    pattern: str
+    negated: bool
+    regex: re.Pattern[str]
+
+
+@dataclass
+class IgnoreConfig:
+    path_rules: list[IgnorePathRule] = field(default_factory=list)
+    rule_ids: dict[str, str] = field(default_factory=dict)
+
+    def match_path(self, rel_posix: str) -> str | None:
+        """Return the raw pattern that ignores this path, or None (last match wins)."""
+        hit: IgnorePathRule | None = None
+        for rule in self.path_rules:
+            if rule.regex.match(rel_posix):
+                hit = None if rule.negated else rule
+        return hit.raw if hit is not None else None
+
+    def match_rule(self, rule_id: str) -> str | None:
+        return self.rule_ids.get(rule_id.upper()) or self.rule_ids.get("ALL")
+
+
+def _parse_ignore_ids(fragment: str) -> list[str]:
+    ids: list[str] = []
+    for token in IGNORE_TOKEN_RE.findall(fragment):
+        upper = token.upper()
+        if upper in ("*", "ALL"):
+            upper = "ALL"
+        if upper not in ids:
+            ids.append(upper)
+    return ids
+
+
+def build_inline_ignores(text: str) -> dict[int, dict[str, str]]:
+    """Map line number -> {rule_id_or_ALL: directive description}.
+
+    A directive on the same line as code suppresses findings on that line only.
+    A directive on a comment-only line suppresses findings on that line and the
+    following line, so a YAML/JSON-adjacent comment above a call also works.
+    """
+    ignores: dict[int, dict[str, str]] = {}
+    for idx, line in enumerate(text.splitlines(), start=1):
+        m = INLINE_IGNORE_RE.search(line)
+        if not m:
+            continue
+        ids = _parse_ignore_ids(m.group(1))
+        if not ids:
+            continue
+        directive = line[m.start() :].strip()
+        if len(directive) > 90:
+            directive = directive[:89] + "…"
+        comment_only = not line[: m.start()].strip()
+        target_lines = (idx, idx + 1) if comment_only else (idx,)
+        for ln in target_lines:
+            slot = ignores.setdefault(ln, {})
+            for rid in ids:
+                slot.setdefault(rid, f"line {idx}: {directive}")
+    return ignores
+
+
+def _glob_to_regex(pattern: str) -> re.Pattern[str]:
+    """Translate a gitignore-style glob (supports *, **, ?, [abc], ! negation)."""
+    pat = pattern.replace("\\", "/").strip()
+    while pat.startswith("./"):
+        pat = pat[2:]
+    pat = pat.lstrip("/")
+    if pat.endswith("/"):
+        pat += "**"
+    out: list[str] = []
+    i = 0
+    while i < len(pat):
+        ch = pat[i]
+        if ch == "*":
+            if pat[i : i + 2] == "**":
+                i += 2
+                if i < len(pat) and pat[i] == "/":
+                    out.append("(?:.*/)?")
+                    i += 1
+                else:
+                    out.append(".*")
+                continue
+            out.append("[^/]*")
+        elif ch == "?":
+            out.append("[^/]")
+        elif ch == "[":
+            j = pat.find("]", i + 1)
+            if j == -1:
+                out.append(re.escape(ch))
+            else:
+                inner = pat[i + 1 : j]
+                if inner.startswith("!"):
+                    inner = "^" + inner[1:]
+                out.append("[" + inner + "]")
+                i = j
+        else:
+            out.append(re.escape(ch))
+        i += 1
+    body = "".join(out)
+    if "/" not in pat:
+        body = "(?:.*/)?" + body
+    return re.compile("^" + body + "$")
+
+
+def load_ravisignore(root: Path) -> IgnoreConfig:
+    """Read `<root>/.ravisignore`: path globs (with `!` negation) and `rule:RAVIS-...`."""
+    config = IgnoreConfig()
+    path = root / ".ravisignore"
+    if not path.is_file():
+        return config
+    text = read_text(path)
+    if text is None:
+        return config
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.lower().startswith("rule:"):
+            for rid in _parse_ignore_ids(line.split(":", 1)[1]):
+                config.rule_ids.setdefault(rid, line)
+            continue
+        negated = line.startswith("!")
+        pattern = line[1:].strip() if negated else line
+        if not pattern:
+            continue
+        config.path_rules.append(
+            IgnorePathRule(
+                raw=line,
+                pattern=pattern,
+                negated=negated,
+                regex=_glob_to_regex(pattern),
+            )
+        )
+    return config
+
+
 AI_IMPORT_RE = re.compile(
     r"""(?m)
     (?:^\s*(?:import|from)\s+(?:openai|anthropic|google\.generativeai|vertexai|
@@ -607,9 +938,11 @@ class Finding:
     message: str
     remediation: str
     kind: str
+    suppressed: bool = False
+    suppression: str | None = None
 
     def to_dict(self) -> dict[str, object]:
-        return {
+        data: dict[str, object] = {
             "rule_id": self.rule_id,
             "title": self.title,
             "priority": self.priority,
@@ -623,6 +956,10 @@ class Finding:
             "message": self.message,
             "remediation": self.remediation,
         }
+        if self.suppressed:
+            data["suppressed"] = True
+            data["suppression"] = self.suppression
+        return data
 
 
 @dataclass
@@ -632,19 +969,26 @@ class ScanResult:
     ai_project: bool
     agent_project: bool
     findings: list[Finding] = field(default_factory=list)
+    suppressed: list[Finding] = field(default_factory=list)
 
     def summary(self) -> dict[str, object]:
         by_priority = {"P0": 0, "P1": 0, "P2": 0}
         for f in self.findings:
             by_priority[f.priority] = by_priority.get(f.priority, 0) + 1
+        suppressed_by_source: dict[str, int] = {}
+        for f in self.suppressed:
+            source = "inline" if (f.suppression or "").startswith("inline") else ".ravisignore"
+            suppressed_by_source[source] = suppressed_by_source.get(source, 0) + 1
         return {
             "total": len(self.findings),
             "by_priority": by_priority,
             "rules_triggered": sorted({f.rule_id for f in self.findings}),
+            "suppressed": len(self.suppressed),
+            "suppressed_by_source": suppressed_by_source,
         }
 
-    def to_dict(self) -> dict[str, object]:
-        return {
+    def to_dict(self, show_ignored: bool = False) -> dict[str, object]:
+        data: dict[str, object] = {
             "tool": TOOL_NAME,
             "version": TOOL_VERSION,
             "target": self.target,
@@ -654,6 +998,9 @@ class ScanResult:
             "summary": self.summary(),
             "findings": [f.to_dict() for f in self.findings],
         }
+        if show_ignored and self.suppressed:
+            data["suppressed_findings"] = [f.to_dict() for f in self.suppressed]
+        return data
 
 
 # ---------------------------------------------------------------------------
@@ -785,6 +1132,32 @@ def match_lines(pattern: re.Pattern[str], text: str) -> Iterator[re.Match[str]]:
         yield m
 
 
+def call_text_at(text: str, open_paren: int, limit: int = 600) -> str:
+    """Return the call text from '(' to its matching ')', bounded by `limit` chars."""
+    depth = 0
+    end = min(len(text), open_paren + limit)
+    for i in range(open_paren, end):
+        ch = text[i]
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+            if depth == 0:
+                return text[open_paren : i + 1]
+    return text[open_paren:end]
+
+
+def _sort_files_findings(findings: list[Finding]) -> None:
+    findings.sort(
+        key=lambda f: (
+            PRIORITY_ORDER.get(f.priority, 9),
+            f.rule_id,
+            f.file or "",
+            f.line or 0,
+        )
+    )
+
+
 # ---------------------------------------------------------------------------
 # Scanning
 # ---------------------------------------------------------------------------
@@ -806,13 +1179,43 @@ def scan_path(target: Path) -> ScanResult:
             texts[rel] = text
 
     findings: list[Finding] = []
+    suppressed: list[Finding] = []
     seen: set[tuple[str, str | None, int | None]] = set()
+
+    ignore_cfg = load_ravisignore(root)
+    inline_ignores: dict[str, dict[int, dict[str, str]]] = {}
+    for rel, text in texts.items():
+        parsed = build_inline_ignores(text)
+        if parsed:
+            inline_ignores[rel.as_posix()] = parsed
+
+    def suppression_reason(f: Finding) -> str | None:
+        raw_rule = ignore_cfg.match_rule(f.rule_id)
+        if raw_rule:
+            return f".ravisignore: {raw_rule}"
+        if f.file:
+            raw_path = ignore_cfg.match_path(f.file)
+            if raw_path:
+                return f".ravisignore: {raw_path}"
+            if f.line is not None:
+                slot = inline_ignores.get(f.file, {}).get(f.line)
+                if slot:
+                    directive = slot.get(f.rule_id) or slot.get("ALL")
+                    if directive:
+                        return f"inline: {directive}"
+        return None
 
     def add(f: Finding) -> None:
         key = (f.rule_id, f.file, f.line)
         if key in seen:
             return
         seen.add(key)
+        reason = suppression_reason(f)
+        if reason is not None:
+            f.suppressed = True
+            f.suppression = reason
+            suppressed.append(f)
+            return
         findings.append(f)
 
     # ---- RAVIS-SEC-002: secret-bearing files ----
@@ -847,6 +1250,10 @@ def scan_path(target: Path) -> ScanResult:
     wildcard_rule = RULE_BY_ID["RAVIS-AGT-006"]
     prompt_rule = RULE_BY_ID["RAVIS-PRM-008"]
     sup_rule = RULE_BY_ID["RAVIS-SUP-011"]
+    deser_rule = RULE_BY_ID["RAVIS-EXE-013"]
+    tls_rule = RULE_BY_ID["RAVIS-NET-014"]
+    remote_fetch_rule = RULE_BY_ID["RAVIS-SUP-015"]
+    remote_code_rule = RULE_BY_ID["RAVIS-SUP-016"]
 
     for rel in sorted(texts, key=lambda p: p.as_posix()):
         text = texts[rel]
@@ -946,6 +1353,123 @@ def scan_path(target: Path) -> ScanResult:
                         line=ln,
                         evidence=snippet,
                         message=f"Wildcard/allow-all tool permission ({label}) detected.",
+                    )
+                )
+
+        # RAVIS-EXE-013: insecure deserialization.
+        for label, pattern in DESERIALIZATION_PATTERNS:
+            for m in match_lines(pattern, text):
+                ln = line_number(text, m.start())
+                add(
+                    make_finding(
+                        deser_rule,
+                        file=rel_posix,
+                        line=ln,
+                        evidence=line_snippet(text, ln),
+                        message=f"Insecure deserialization via {label} detected.",
+                    )
+                )
+        for m in match_lines(TORCH_LOAD_RE, text):
+            open_idx = text.find("(", m.start())
+            call = call_text_at(text, open_idx) if open_idx != -1 else ""
+            if TORCH_SAFE_RE.search(call):
+                continue
+            ln = line_number(text, m.start())
+            add(
+                make_finding(
+                    deser_rule,
+                    file=rel_posix,
+                    line=ln,
+                    evidence=line_snippet(text, ln),
+                    message=(
+                        "Insecure deserialization via torch.load without "
+                        "weights_only detected."
+                    ),
+                )
+            )
+        for m in match_lines(YAML_LOAD_RE, text):
+            open_idx = text.find("(", m.start())
+            call = call_text_at(text, open_idx) if open_idx != -1 else ""
+            if YAML_SAFE_RE.search(call):
+                continue
+            ln = line_number(text, m.start())
+            add(
+                make_finding(
+                    deser_rule,
+                    file=rel_posix,
+                    line=ln,
+                    evidence=line_snippet(text, ln),
+                    message=(
+                        "Insecure deserialization via yaml.load without "
+                        "SafeLoader detected."
+                    ),
+                )
+            )
+
+        # RAVIS-NET-014: TLS certificate verification disabled.
+        for label, pattern in TLS_VERIFY_PATTERNS:
+            for m in match_lines(pattern, text):
+                ln = line_number(text, m.start())
+                add(
+                    make_finding(
+                        tls_rule,
+                        file=rel_posix,
+                        line=ln,
+                        evidence=line_snippet(text, ln),
+                        message=f"TLS certificate verification disabled ({label}) detected.",
+                    )
+                )
+
+        # RAVIS-SUP-015: mutable remote model/prompt ref or plain-HTTP asset fetch.
+        for label, pattern in MUTABLE_REMOTE_PATTERNS:
+            for m in match_lines(pattern, text):
+                ln = line_number(text, m.start())
+                add(
+                    make_finding(
+                        remote_fetch_rule,
+                        file=rel_posix,
+                        line=ln,
+                        evidence=line_snippet(text, ln),
+                        message=(
+                            f"Remote model/prompt fetched from a mutable or "
+                            f"unpinned reference ({label}) detected."
+                        ),
+                    )
+                )
+        for idx, raw_line in enumerate(text.splitlines(), start=1):
+            if not REMOTE_ASSET_HINT_RE.search(raw_line):
+                continue
+            for hm in PLAINTEXT_HTTP_RE.finditer(raw_line):
+                try:
+                    host = (urlsplit(hm.group(0)).hostname or "").lower()
+                except ValueError:
+                    host = ""
+                if host in LOCAL_HTTP_HOSTS:
+                    continue
+                add(
+                    make_finding(
+                        remote_fetch_rule,
+                        file=rel_posix,
+                        line=idx,
+                        evidence=raw_line.strip()[:120],
+                        message=(
+                            "Remote model/prompt asset fetched over plain HTTP "
+                            "(plaintext-http-asset-fetch) detected."
+                        ),
+                    )
+                )
+
+        # RAVIS-SUP-016: remote code loading for models.
+        for label, pattern in REMOTE_CODE_PATTERNS:
+            for m in match_lines(pattern, text):
+                ln = line_number(text, m.start())
+                add(
+                    make_finding(
+                        remote_code_rule,
+                        file=rel_posix,
+                        line=ln,
+                        evidence=line_snippet(text, ln),
+                        message=f"Remote model code loading enabled ({label}) detected.",
                     )
                 )
 
@@ -1149,14 +1673,8 @@ def scan_path(target: Path) -> ScanResult:
                         )
                     )
 
-    findings.sort(
-        key=lambda f: (
-            PRIORITY_ORDER.get(f.priority, 9),
-            f.rule_id,
-            f.file or "",
-            f.line or 0,
-        )
-    )
+    _sort_files_findings(findings)
+    _sort_files_findings(suppressed)
 
     return ScanResult(
         target=str(target),
@@ -1164,6 +1682,7 @@ def scan_path(target: Path) -> ScanResult:
         ai_project=ai_project,
         agent_project=agent_project,
         findings=findings,
+        suppressed=suppressed,
     )
 
 
@@ -1191,7 +1710,24 @@ def _find_line(text: str, needle: str) -> int | None:
 # ---------------------------------------------------------------------------
 
 
-def render_text(result: ScanResult) -> str:
+def _finding_block_lines(f: Finding, *, suppressed_label: str | None = None) -> list[str]:
+    lines: list[str] = []
+    lines.append(
+        f"[{f.priority}] {f.rule_id} · {f.title} — checklist {f.checklist_id}"
+    )
+    if f.file:
+        loc = f"{f.file}:{f.line}" if f.line else f.file
+        lines.append(f"    file: {loc}")
+    if suppressed_label is not None:
+        lines.append(f"    suppressed by: {suppressed_label}")
+    lines.append(f"    evidence: {f.evidence}")
+    lines.append(f"    refs: {'; '.join(f.refs)}")
+    lines.append(f"    fix: {f.remediation}")
+    lines.append("")
+    return lines
+
+
+def render_text(result: ScanResult, show_ignored: bool = False) -> str:
     summary = result.summary()
     by = summary["by_priority"]
     lines: list[str] = []
@@ -1204,23 +1740,28 @@ def render_text(result: ScanResult) -> str:
         f"Agent project: {'yes' if result.agent_project else 'no'})"
     )
     lines.append(
-        f"Summary: {summary['total']} finding(s) — P0: {by['P0']}, P1: {by['P1']}, P2: {by['P2']}"
+        f"Summary: {summary['total']} finding(s) — P0: {by['P0']}, P1: {by['P1']}, "
+        f"P2: {by['P2']} · suppressed: {summary['suppressed']}"
     )
     lines.append("")
     if not result.findings:
-        lines.append("No heuristic findings. This does not certify compliance.")
+        if summary["suppressed"]:
+            lines.append(
+                f"No active heuristic findings ({summary['suppressed']} suppressed). "
+                "This does not certify compliance."
+            )
+        else:
+            lines.append("No heuristic findings. This does not certify compliance.")
     else:
         for f in result.findings:
-            lines.append(
-                f"[{f.priority}] {f.rule_id} · {f.title} — checklist {f.checklist_id}"
+            lines.extend(_finding_block_lines(f))
+    if show_ignored and result.suppressed:
+        lines.append(f"Suppressed findings ({len(result.suppressed)}):")
+        lines.append("")
+        for f in result.suppressed:
+            lines.extend(
+                _finding_block_lines(f, suppressed_label=f.suppression or "suppressed")
             )
-            if f.file:
-                loc = f"{f.file}:{f.line}" if f.line else f.file
-                lines.append(f"    file: {loc}")
-            lines.append(f"    evidence: {f.evidence}")
-            lines.append(f"    refs: {'; '.join(f.refs)}")
-            lines.append(f"    fix: {f.remediation}")
-            lines.append("")
     lines.append(
         "Heuristic static check only — not legal advice. Complete checklist-v0.1.md "
         "for full coverage."
@@ -1228,7 +1769,7 @@ def render_text(result: ScanResult) -> str:
     return "\n".join(lines) + "\n"
 
 
-def render_markdown(result: ScanResult) -> str:
+def render_markdown(result: ScanResult, show_ignored: bool = False) -> str:
     summary = result.summary()
     by = summary["by_priority"]
     out: list[str] = []
@@ -1242,18 +1783,28 @@ def render_markdown(result: ScanResult) -> str:
     out.append(
         f"- **Findings:** {summary['total']} (P0: {by['P0']} · P1: {by['P1']} · P2: {by['P2']})"
     )
+    out.append(f"- **Suppressed (ignored):** {summary['suppressed']}")
     out.append("")
+
+    def _loc(f: Finding) -> str:
+        return f"`{f.file}:{f.line}`" if f.file and f.line else (
+            f"`{f.file}`" if f.file else "—"
+        )
+
     if not result.findings:
-        out.append("No heuristic findings. This does not certify compliance.")
+        if summary["suppressed"]:
+            out.append(
+                f"No active heuristic findings ({summary['suppressed']} suppressed). "
+                "This does not certify compliance."
+            )
+        else:
+            out.append("No heuristic findings. This does not certify compliance.")
     else:
         out.append("| Priority | Rule | Checklist | Location | Finding |")
         out.append("| --- | --- | --- | --- | --- |")
         for f in result.findings:
-            loc = f"`{f.file}:{f.line}`" if f.file and f.line else (
-                f"`{f.file}`" if f.file else "—"
-            )
             out.append(
-                f"| {f.priority} | {f.rule_id} | {f.checklist_id} | {loc} | {f.title} |"
+                f"| {f.priority} | {f.rule_id} | {f.checklist_id} | {_loc(f)} | {f.title} |"
             )
         out.append("")
         out.append("## Findings")
@@ -1266,12 +1817,25 @@ def render_markdown(result: ScanResult) -> str:
                 f"({f.checklist_section})"
             )
             if f.file:
-                loc = f"`{f.file}:{f.line}`" if f.line else f"`{f.file}`"
-                out.append(f"- **Location:** {loc}")
+                out.append(f"- **Location:** {_loc(f)}")
             out.append(f"- **Evidence:** `{f.evidence}`")
             out.append(f"- **Refs:** {'; '.join(f.refs)}")
             out.append(f"- **Remediation:** {f.remediation}")
             out.append("")
+    if show_ignored and result.suppressed:
+        out.append("## Suppressed findings")
+        out.append("")
+        out.append(
+            "| Priority | Rule | Checklist | Location | Finding | Suppressed by |"
+        )
+        out.append("| --- | --- | --- | --- | --- | --- |")
+        for f in result.suppressed:
+            sup = (f.suppression or "suppressed").replace("|", "\\|")
+            out.append(
+                f"| {f.priority} | {f.rule_id} | {f.checklist_id} | {_loc(f)} | "
+                f"{f.title} | {sup} |"
+            )
+        out.append("")
     out.append(
         "> Heuristic static check only — not legal advice. Complete "
         "`checklist-v0.1.md` for full coverage."
@@ -1384,6 +1948,17 @@ def _sarif_result(finding: Finding) -> dict[str, object]:
             ],
         },
     }
+    if finding.suppressed:
+        entry["suppressions"] = [
+            {
+                "kind": (
+                    "inSource"
+                    if (finding.suppression or "").startswith("inline")
+                    else "external"
+                ),
+                "justification": finding.suppression or "suppressed",
+            }
+        ]
     if finding.file:
         region: dict[str, object] = {
             "startLine": finding.line if finding.line and finding.line > 0 else 1
@@ -1401,10 +1976,13 @@ def _sarif_result(finding: Finding) -> dict[str, object]:
     return entry
 
 
-def render_sarif(result: ScanResult) -> str:
+def render_sarif(result: ScanResult, show_ignored: bool = False) -> str:
     """Render the scan result as valid SARIF 2.1.0 JSON (GitHub Code Scanning)."""
     summary = result.summary()
     by = summary["by_priority"]
+    results = [_sarif_result(f) for f in result.findings]
+    if show_ignored:
+        results.extend(_sarif_result(f) for f in result.suppressed)
     run: dict[str, object] = {
         "tool": {
             "driver": {
@@ -1422,7 +2000,7 @@ def render_sarif(result: ScanResult) -> str:
                 "commandLine": f"ravis_scan.py {result.target} --format sarif",
             }
         ],
-        "results": [_sarif_result(f) for f in result.findings],
+        "results": results,
         "properties": {
             "target": result.target,
             "scannedFiles": result.scanned_files,
@@ -1432,6 +2010,7 @@ def render_sarif(result: ScanResult) -> str:
             "findingsP0": by["P0"],
             "findingsP1": by["P1"],
             "findingsP2": by["P2"],
+            "suppressedTotal": summary["suppressed"],
         },
     }
     sarif: dict[str, object] = {
@@ -1465,7 +2044,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="ravis_scan.py",
         description=(
-            "RAVIS static scanner v0.3 — heuristic EU AI Act & agentic-AI security "
+            "RAVIS static scanner v0.4 — heuristic EU AI Act & agentic-AI security "
             "checks mapped to checklist-v0.1.md (52 items). Not legal advice."
         ),
     )
@@ -1487,6 +2066,14 @@ def build_parser() -> argparse.ArgumentParser:
         choices=["p0", "p1", "none"],
         default="p0",
         help="exit 1 when a finding at this priority or higher exists (default: p0)",
+    )
+    parser.add_argument(
+        "--show-ignored",
+        action="store_true",
+        help=(
+            "include suppressed (ignored) findings in the report instead of only "
+            "counting them in the summary"
+        ),
     )
     parser.add_argument(
         "--list-rules",
@@ -1532,13 +2119,20 @@ def main(argv: Iterable[str] | None = None) -> int:
         return 2
 
     if args.format == "json":
-        payload = json.dumps(result.to_dict(), indent=2, ensure_ascii=False) + "\n"
+        payload = (
+            json.dumps(
+                result.to_dict(show_ignored=args.show_ignored),
+                indent=2,
+                ensure_ascii=False,
+            )
+            + "\n"
+        )
     elif args.format == "sarif":
-        payload = render_sarif(result)
+        payload = render_sarif(result, show_ignored=args.show_ignored)
     elif args.format == "markdown":
-        payload = render_markdown(result)
+        payload = render_markdown(result, show_ignored=args.show_ignored)
     else:
-        payload = render_text(result)
+        payload = render_text(result, show_ignored=args.show_ignored)
 
     if args.output:
         out_path = Path(args.output)

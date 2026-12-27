@@ -1,8 +1,8 @@
 # eu-ai-security — EU AI Act & Agentic AI Security
 
 **Mon · Wed · Fri track** — a practical checklist and, from v0.2, an open-source CLI scanner
-for teams building or deploying AI systems and AI agents (v0.3 adds SARIF 2.1.0 output
-and a GitHub Actions workflow).
+for teams building or deploying AI systems and AI agents (v0.3 adds SARIF 2.1.0 output;
+v0.4 adds ignore/baseline suppression and four new agentic security rules — 16 rules).
 
 > This track is **general information**, not legal advice. Always verify against the official
 > regulation text and the current EU AI Act implementation timeline.
@@ -12,7 +12,7 @@ and a GitHub Actions workflow).
 | File | Version | What it is |
 | --- | --- | --- |
 | [`checklist-v0.1.md`](checklist-v0.1.md) | v0.1 (2026 edition) | EU AI Act & Agentic AI Security Checklist — 52 items across 6 sections, each with a check question, references, and a P0/P1/P2 priority. |
-| [`scanner/`](scanner/README.md) | v0.3.0 | `ravis_scan.py` — zero-dependency Python 3 static CLI scanner (12 heuristic rules mapped to checklist IDs, text/JSON/Markdown/SARIF 2.1.0, `--fail-on` for CI) + 22 unit tests + GitHub Actions workflow and copy-paste example. |
+| [`scanner/`](scanner/README.md) | v0.4.0 | `ravis_scan.py` — zero-dependency Python 3 static CLI scanner (16 heuristic rules mapped to checklist IDs, text/JSON/Markdown/SARIF 2.1.0, `--fail-on` for CI, `.ravisignore` + inline `# ravis-ignore: <RULE_ID>` suppression, `--show-ignored`) + 29 unit tests + GitHub Actions copy-paste example. |
 
 Quick start for the scanner:
 
@@ -21,6 +21,9 @@ python3 eu-ai-security/scanner/ravis_scan.py . --format text
 
 # SARIF 2.1.0 for GitHub Code Scanning
 python3 eu-ai-security/scanner/ravis_scan.py . --format sarif --output ravis-results.sarif --fail-on p0
+
+# Review findings suppressed by .ravisignore or inline `# ravis-ignore: <RULE_ID>` comments
+python3 eu-ai-security/scanner/ravis_scan.py . --show-ignored
 ```
 
 ## Who it is for
@@ -82,10 +85,17 @@ Sources: [EU AI Act Service Desk — Implementation timeline](https://ai-act-ser
   zero-dependency static CLI that scans a repository and reports heuristic findings
   mapped to checklist IDs (text + JSON + Markdown), P0 first, with `--fail-on` for CI.
 - **v0.3** — CI integration (shipped, 2026-12-25): `--format sarif` (SARIF 2.1.0 for GitHub
-  Code Scanning), `--output FILE`, `.github/workflows/ravis-scan.yml` (unit tests +
-  self-scan), and a copy-paste workflow example with `upload-sarif` in
+  Code Scanning), `--output FILE`, and a copy-paste workflow example with `upload-sarif` in
   `scanner/examples/github-action-example.yml`.
-- **v0.4 (planned)** — pull-request annotations and broader rule coverage.
+- **v0.4** — Ignore/baseline support and new agentic security rules (shipped, 2026-12-28):
+  `.ravisignore` (path globs with `!` negation, `rule:` repo-wide suppression), inline
+  `# ravis-ignore: <RULE_ID>` comments, `--show-ignored` across text/JSON/Markdown/SARIF,
+  suppressed-count summary, and four new rules (16 total): insecure deserialization
+  (`RAVIS-EXE-013`), TLS verification disabled (`RAVIS-NET-014`), mutable remote
+  model/prompt fetch or plain HTTP (`RAVIS-SUP-015`), and remote code loading
+  (`RAVIS-SUP-016`). 29 unit tests.
+- **v0.5 (planned)** — pull-request annotations, broader rule coverage, and a Markdown
+  system-manifest input.
 
 ## Contributing
 
@@ -105,8 +115,15 @@ Top 10(LLM 2026 · Agentic 2026)** 같은 공개 표준을 실무자가 바로 �
 - **v0.2 스캐너**: `scanner/ravis_scan.py` — 설치 없는 Python 3 표준 라이브러리 CLI.
   12개 휴리스틱 규칙을 체크리스트 ID(EAS-xx)에 매핑해 text/JSON/Markdown으로 보고.
 - **v0.3 (2026-12-25)**: `--format sarif`(SARIF 2.1.0, GitHub Code Scanning 연동)·`--output`
-  옵션, `.github/workflows/ravis-scan.yml` CI(테스트 + 자체 스캔), 복붙용
-  `scanner/examples/github-action-example.yml`, 테스트 22개.
+  옵션, 복붙용 `scanner/examples/github-action-example.yml`, 테스트 22개.
+- **v0.4 (2026-12-28)**: 억제(ignore)·베이스라인 지원과 에이전트 보안 규칙 4개 추가(총 16개).
+  - `.ravisignore`(경로 글롭 + `!` 재포함 + `rule:RAVIS-XXX-NNN` 규칙 단위 억제) 및 인라인
+    `# ravis-ignore: <RULE_ID>` 주석.
+  - `--show-ignored`로 억제된 항목까지 text/JSON/Markdown/SARIF에 표시, 요약에 `suppressed`
+    건수 항상 표시.
+  - 신규 규칙: 안전하지 않은 역직렬화(`EXE-013`), TLS 검증 비활성화(`NET-014`), 가변 원격
+    참조·평문 HTTP(`SUP-015`), 원격 코드 로딩(`SUP-016`). 테스트 29개.
 - **사용법**: AI 시스템(또는 에이전트) 1개당 체크리스트 1장. P0부터 확인하고, 변경 시 재점검.
-- **로드맵**: v0.1 체크리스트 → v0.2 정적 CLI 스캐너 → v0.3 SARIF·GitHub Actions CI(공개) → v0.4 PR 어노테이션·규칙 확장(계획).
+- **로드맵**: v0.1 체크리스트 → v0.2 정적 CLI 스캐너 → v0.3 SARIF·GitHub Actions 예시 → v0.4
+  억제·신규 규칙(공개) → v0.5 PR 어노테이션·규칙 확장(계획).
 - **주의**: 일반 정보이며 법률 조언이 아닙니다. 공식 원문과 최신 시행 일정을 확인하세요.
