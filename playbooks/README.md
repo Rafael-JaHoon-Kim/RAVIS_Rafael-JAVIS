@@ -10,11 +10,12 @@ chat model or agent, in English and Korean.
 | --- | --- | --- | --- | --- |
 | 01 | [From Loop to Spiral — Daily Review](01-from-loop-to-spiral-review.md) | Turning a repetitive day into one concrete upward change | 10–15 min | Published (v0.1) |
 | 02 | [Epistemic Hygiene & Blind-Spot Mirror Protocol](02-epistemic-hygiene-protocol.md) | Labeling fact / inference / hypothesis / interpretation / speculation and making the AI challenge you instead of flatter you | 5–15 min | Published (v0.1) |
-| 03 | Decision pre-mortem with an AI mirror | Stress-testing a decision before committing | — | Planned |
-| 04 | Book × Life insight extractor | Turning one book into one question and one action | — | Planned |
-| 05 | Agent permission review | Reviewing tools and permissions of an agent before launch | — | Planned |
+| 03 | [Agent Delegation & Human Review Gate Playbook](03-agent-delegation-and-review-gate.md) | Briefing an AI agent so it knows its limits, then gating and auditing what it did | 10–20 min | Published (v0.1) |
+| 04 | Decision pre-mortem with an AI mirror | Stress-testing a decision before committing | — | Planned |
+| 05 | Book × Life insight extractor | Turning one book into one question and one action | — | Planned |
 
-*"Planned" items are ideas for upcoming Tue/Thu releases — they may change.*
+*"Planned" items are ideas for upcoming Tue/Thu releases — they may change. The earlier
+"Agent permission review" idea is now folded into playbook 03 (Pre-Action Gate).*
 
 ## What counts as a playbook here
 
@@ -58,6 +59,9 @@ Each playbook is a single Markdown file with the same anatomy:
 - **02편** — *Epistemic Hygiene & Blind-Spot Mirror Protocol*: 사실·추론·가설·해석·추측 5층
   라벨로 주장을 구분하고, AI가 아첨 대신 반론·맹점·반증 질문을 던지게 하는 5~15분 세션
   프롬프트(영문·한국어 핵심판 복붙 가능).
+- **03편** — *Agent Delegation & Human Review Gate Playbook*: AI 에이전트에게 일을 맡기기 전
+  위임 브리프(Tier 0 사람 전담 · Tier 1 초안+게이트 · Tier 2 가드레일 안 자율)와 사전 게이트·
+  사후 감사 체크리스트(영문·한국어 복붙 가능).
 - **사용법**: `{{...}}` 자리표시자를 모두 채워 모델에 붙여넣고, 결과는 판단 재료로만 삼가
   최종 결정은 직접 합니다.
 - **기여 규칙**: 파일 하나에 플레이북 하나, 개인정보·고객정보·회사 기밀 금지, 예시는 가상의
