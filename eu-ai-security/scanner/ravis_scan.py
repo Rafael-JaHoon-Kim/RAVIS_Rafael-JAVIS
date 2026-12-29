@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""RAVIS Scan v0.4 — zero-dependency heuristic static scanner.
+"""RAVIS Scan v0.5 — zero-dependency heuristic static scanner.
 
 Maps a small set of static checks on a repository to the RAVIS
 EU AI Act & Agentic AI Security Checklist (checklist-v0.1.md, 52 items).
@@ -7,11 +7,17 @@ EU AI Act & Agentic AI Security Checklist (checklist-v0.1.md, 52 items).
 Usage:
     python3 ravis_scan.py <target_dir> [--format text|json|markdown|sarif]
                           [--output FILE] [--fail-on p0|p1|none]
-                          [--show-ignored] [--list-rules]
+                          [--show-ignored] [--show-baseline]
+                          [--baseline FILE] [--save-baseline FILE]
+                          [--list-rules]
 
 Suppression: add path globs or `rule:RAVIS-...` lines to `.ravisignore` at the scan
 root, or put an inline comment such as `# ravis-ignore: RAVIS-EXE-004` on the flagged
 line (or on a comment-only line just above it).
+
+Baseline: `--save-baseline FILE` records deterministic finding fingerprints
+(rule ID + normalized relative path + line-content hash) so `--baseline FILE` can
+suppress already-known findings and CI gates only on new ones.
 
 This is a heuristic static check, not legal advice and not a security guarantee.
 Only the Python 3 standard library is used.
@@ -20,6 +26,7 @@ Only the Python 3 standard library is used.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -30,7 +37,8 @@ from typing import Iterable, Iterator
 from urllib.parse import urlsplit
 
 TOOL_NAME = "ravis-scan"
-TOOL_VERSION = "0.4.0"
+TOOL_VERSION = "0.5.0"
+BASELINE_SCHEMA_VERSION = 1
 
 # SARIF 2.1.0 static properties (v0.3.0).
 SARIF_SCHEMA = "https://json.schemastore.org/sarif-2.1.0.json"
@@ -381,6 +389,62 @@ RULES: tuple[Rule, ...] = (
         ),
         kind="pattern",
     ),
+    Rule(
+        id="RAVIS-MCP-017",
+        title="Wildcard or unauthenticated MCP/tool server binding",
+        priority="P1",
+        checklist_id="EAS-22",
+        refs=(
+            "OWASP ASI07 Insecure Inter-Agent Communication",
+            "OWASP LLM03 Excessive Agency",
+            "OWASP ASI02 Tool Misuse",
+            "EU AI Act Art. 15",
+        ),
+        remediation=(
+            "Bind MCP and tool servers to localhost (127.0.0.1) or a private interface "
+            "behind an authenticated, pinned transport; verify the origin of browser "
+            "callers and never combine wildcard CORS origins with credentials "
+            "(EAS-22, EAS-31)."
+        ),
+        kind="pattern",
+    ),
+    Rule(
+        id="RAVIS-AGT-018",
+        title="Unrestricted shell helper or wildcard tool approval in agent config",
+        priority="P0",
+        checklist_id="EAS-18",
+        refs=(
+            "OWASP LLM03 Excessive Agency",
+            "OWASP ASI02 Tool Misuse",
+            "OWASP ASI05 Unexpected Code Execution",
+            "EU AI Act Art. 14, 15",
+        ),
+        remediation=(
+            "Replace dynamic shell execution (shell=True with a variable or f-string "
+            "command) with an argument list and an allow-listed command set, and "
+            "replace wildcard/auto tool approval in agent configs with explicit "
+            "per-tool allow-lists and a human-approval gate (EAS-18, EAS-21)."
+        ),
+        kind="pattern",
+    ),
+    Rule(
+        id="RAVIS-PII-019",
+        title="Raw prompt or credential/PII payload written to logs",
+        priority="P0",
+        checklist_id="EAS-25",
+        refs=(
+            "OWASP LLM02 Sensitive Information Disclosure",
+            "OWASP LLM08 Hidden Context Exposure",
+            "GDPR Art. 5, 32",
+            "EU AI Act Art. 15",
+        ),
+        remediation=(
+            "Never log raw prompts, message payloads, credentials, or session tokens. "
+            "Log redacted metadata (lengths, hashes, correlation IDs) and keep secrets "
+            "out of prompts, repos, and logs (EAS-25, EAS-38)."
+        ),
+        kind="pattern",
+    ),
 )
 
 RULE_BY_ID: dict[str, Rule] = {r.id: r for r in RULES}
@@ -667,6 +731,107 @@ REMOTE_CODE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
 )
 
 # ---------------------------------------------------------------------------
+# Detection patterns added in v0.5.0 (MCP binding, agent config, log leakage)
+# ---------------------------------------------------------------------------
+
+# RAVIS-MCP-017 — wildcard bind on an MCP/tool server, and wildcard CORS with creds.
+WILDCARD_BIND_RE = re.compile(
+    r"""(?ix)
+    \b(?:host|bind|listen|address|addr)["']?\s*[:=]\s*["'](?:0\.0\.0\.0|::|\[::\])["']
+    |(?:https?://)?0\.0\.0\.0:\d+
+    |(?:https?://)?\[::\]:\d+
+    """
+)
+MCP_TOOL_CONTEXT_RE = re.compile(
+    r"""(?ix)
+    \b(?:mcp|fastmcp|model[_\s.-]?context[_\s.-]?protocol|mcp[_\s.-]?server|
+        tool[_\s.-]?server|tools[_\s.-]?server|agent[_\s.-]?server|agent[_\s.-]?endpoint)
+    \b
+    |/mcp\b
+    """
+)
+CORS_WILDCARD_RE = re.compile(
+    r"""(?ix)
+    \ballow_origins\s*=\s*\[\s*["']\*["']\s*\]
+    |["']allow_origins["']\s*:\s*\[\s*["']\*["']\s*\]
+    """
+)
+CORS_CREDENTIALS_RE = re.compile(
+    r"""(?ix)\ballow[_-]?credentials["']?\s*[:=]\s*true\b"""
+)
+
+# RAVIS-AGT-018 — dynamic shell helper and wildcard tool approval in agent configs.
+SUBPROCESS_SHELL_TRUE_RE = re.compile(
+    r"\bsubprocess\.[A-Za-z_][A-Za-z0-9_]*\s*\([^)]{0,400}?\bshell\s*=\s*True",
+    re.DOTALL,
+)
+AGENT_CONFIG_APPROVAL_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    (
+        "wildcard-tool-allowlist",
+        re.compile(
+            r"""(?ix)
+            ["']?\b(?:allowed[_]?tools|allowedTools|approved[_]?tools|
+            auto[_]?approve[_]?tools|always[_]?allow|trusted[_]?tools)\b["']?
+            \s*[:=]\s*\[\s*["']\*["']\s*\]
+            """
+        ),
+    ),
+    (
+        "auto-approve-true",
+        re.compile(
+            r"""(?ix)
+            ["']?\b(?:auto[_]?approve|autoApprove|approve[_]?all|approveAll|
+            auto[_]?approve[_]?all|yolo)\b["']?\s*[:=]\s*true\b
+            """
+        ),
+    ),
+    (
+        "approval-disabled",
+        re.compile(
+            r"""(?ix)
+            ["']?\b(?:require[_]?approval|approval[_]?required|confirm[_]?tools|
+            confirm[_]?before[_]?run|human[_]?approval|require[_]?confirmation)
+            \b["']?\s*[:=]\s*false\b
+            """
+        ),
+    ),
+    (
+        "approval-mode-auto",
+        re.compile(
+            r"""(?ix)
+            ["']?\b(?:approval[_]?mode|approval[_]?policy|tool[_]?approval)
+            \b["']?\s*[:=]\s*["']?(?:auto|never|none|off|yolo|always)["']?
+            """
+        ),
+    ),
+)
+
+# RAVIS-PII-019 — raw prompt / PII / credential payload written to logs.
+LOG_SINK_RE = re.compile(
+    r"""(?ix)
+    \b(?:logger|logging|log|self\.logger|console)
+    \.(?:debug|info|warning|warn|error|critical|exception|fatal|log|trace|dir)\s*\(
+    |(?<![\w.])(?:print|pprint|click\.echo|typer\.echo)\s*\(
+    """
+)
+SENSITIVE_LOG_TOKENS = (
+    r"prompt|prompts|messages|api[_-]?key|apikey|authorization|cookie|cookies|"
+    r"password|passwd|secret|secrets|access[_-]?token|refresh[_-]?token|"
+    r"id[_-]?token|session[_-]?token|auth[_-]?header|credentials?|"
+    r"주민등록번호|비밀번호"
+)
+SENSITIVE_LOG_KEY_RE = re.compile(
+    rf"(?i)['\"]?\b(?:{SENSITIVE_LOG_TOKENS})\b['\"]?\s*[:=]"
+)
+SENSITIVE_LOG_INTERP_RE = re.compile(
+    rf"(?i)\{{[^{{}}]{{0,200}}\b(?:{SENSITIVE_LOG_TOKENS})\b[^{{}}]{{0,200}}\}}"
+)
+SENSITIVE_LOG_ARG_RE = re.compile(
+    rf"(?i)[,(]\s*(?:[A-Za-z_][\w]*\.)*(?:{SENSITIVE_LOG_TOKENS})\b"
+)
+
+
+# ---------------------------------------------------------------------------
 # Suppression: `.ravisignore` file and inline `ravis-ignore` comments (v0.4.0)
 # ---------------------------------------------------------------------------
 
@@ -940,6 +1105,8 @@ class Finding:
     kind: str
     suppressed: bool = False
     suppression: str | None = None
+    fingerprint: str = ""
+    baselined: bool = False
 
     def to_dict(self) -> dict[str, object]:
         data: dict[str, object] = {
@@ -955,10 +1122,13 @@ class Finding:
             "evidence": self.evidence,
             "message": self.message,
             "remediation": self.remediation,
+            "fingerprint": self.fingerprint,
         }
         if self.suppressed:
             data["suppressed"] = True
             data["suppression"] = self.suppression
+        if self.baselined:
+            data["baselined"] = True
         return data
 
 
@@ -970,6 +1140,7 @@ class ScanResult:
     agent_project: bool
     findings: list[Finding] = field(default_factory=list)
     suppressed: list[Finding] = field(default_factory=list)
+    baselined: list[Finding] = field(default_factory=list)
 
     def summary(self) -> dict[str, object]:
         by_priority = {"P0": 0, "P1": 0, "P2": 0}
@@ -985,9 +1156,12 @@ class ScanResult:
             "rules_triggered": sorted({f.rule_id for f in self.findings}),
             "suppressed": len(self.suppressed),
             "suppressed_by_source": suppressed_by_source,
+            "baselined": len(self.baselined),
         }
 
-    def to_dict(self, show_ignored: bool = False) -> dict[str, object]:
+    def to_dict(
+        self, show_ignored: bool = False, show_baseline: bool = False
+    ) -> dict[str, object]:
         data: dict[str, object] = {
             "tool": TOOL_NAME,
             "version": TOOL_VERSION,
@@ -1000,6 +1174,8 @@ class ScanResult:
         }
         if show_ignored and self.suppressed:
             data["suppressed_findings"] = [f.to_dict() for f in self.suppressed]
+        if show_baseline and self.baselined:
+            data["baselined_findings"] = [f.to_dict() for f in self.baselined]
         return data
 
 
@@ -1147,6 +1323,152 @@ def call_text_at(text: str, open_paren: int, limit: int = 600) -> str:
     return text[open_paren:end]
 
 
+def _enclosing_call(text: str, pos: int, limit: int = 2000) -> str:
+    """Return the call text that contains `pos`, or a bounded window as fallback."""
+    open_idx = text.rfind("(", max(0, pos - limit), pos)
+    if open_idx != -1:
+        call = call_text_at(text, open_idx, limit=limit)
+        if open_idx <= pos <= open_idx + len(call):
+            return call
+    return text[max(0, pos - 400) : min(len(text), pos + 400)]
+
+
+def _split_first_arg(arg_text: str) -> str:
+    """Return the first top-level comma-separated argument of a call's argument list."""
+    depth = 0
+    quote: str | None = None
+    escape = False
+    for i, ch in enumerate(arg_text):
+        if quote:
+            if escape:
+                escape = False
+            elif ch == "\\":
+                escape = True
+            elif ch == quote:
+                quote = None
+            continue
+        if ch in "\"'`":
+            quote = ch
+        elif ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            depth = max(0, depth - 1)
+        elif ch == "," and depth == 0:
+            return arg_text[:i]
+    return arg_text
+
+
+def _is_dynamic_shell_command(call: str) -> bool:
+    """True when a shell=True call uses a variable, f-string, or computed command."""
+    inner = call[1:-1] if call.startswith("(") and call.endswith(")") else call
+    m = re.search(r"\bshell\s*=\s*True\b", inner)
+    head = inner[: m.start()] if m else inner
+    arg = _split_first_arg(head).strip()
+    if not arg:
+        return False
+    if re.match(r"^(?:[rRuUbB]{0,2})(['\"])", arg) or re.match(
+        r"^[fF][rR]?['\"]|^[rR][fF]['\"]", arg
+    ):
+        if re.match(r"^[fF][rR]?['\"]|^[rR][fF]['\"]", arg):
+            return True
+        # Plain quoted literal is static unless it is concatenated/formatted.
+        return bool(re.search(r"(?:\+|%|\.format\s*\()\s*[A-Za-z_(]", arg))
+    if arg.startswith(("[", "(", "{")):
+        return False
+    return True
+
+
+def normalize_line_text(line: str) -> str:
+    return re.sub(r"\s+", " ", line.strip())
+
+
+def finding_fingerprint(rule_id: str, file: str | None, content: str) -> str:
+    """Deterministic fingerprint: rule ID + normalized relative path + content hash."""
+    norm_path = (file or "").replace("\\", "/")
+    digest = hashlib.sha256(normalize_line_text(content).encode("utf-8")).hexdigest()[:16]
+    return f"{rule_id}:{norm_path}:{digest}"
+
+
+def _assign_fingerprints(findings: list[Finding], line_map: dict[str, list[str]]) -> None:
+    """Assign stable fingerprints in deterministic order; disambiguate duplicates."""
+    counts: dict[str, int] = {}
+    for f in findings:
+        content = ""
+        if f.file is not None:
+            lines = line_map.get(f.file, [])
+            if f.line is not None and 1 <= f.line <= len(lines):
+                content = lines[f.line - 1]
+            else:
+                content = f"{f.file}|{f.title}|{f.evidence}"
+        else:
+            content = f"{f.title}|{f.evidence}"
+        base = finding_fingerprint(f.rule_id, f.file, content)
+        seen = counts.get(base, 0)
+        counts[base] = seen + 1
+        f.fingerprint = base if seen == 0 else f"{base}#{seen + 1}"
+
+
+def baseline_fingerprints(result: ScanResult) -> list[str]:
+    """Sorted fingerprints of every non-.ravisignore finding (active + baselined)."""
+    fps = {f.fingerprint for f in result.findings if f.fingerprint}
+    fps.update(f.fingerprint for f in result.baselined if f.fingerprint)
+    return sorted(fps)
+
+
+def build_baseline_manifest(result: ScanResult) -> dict[str, object]:
+    return {
+        "schema_version": BASELINE_SCHEMA_VERSION,
+        "tool_version": TOOL_VERSION,
+        "fingerprints": baseline_fingerprints(result),
+    }
+
+
+def load_baseline(path: Path) -> set[str]:
+    """Read a baseline manifest and return its fingerprint set."""
+    try:
+        raw = path.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise ValueError(f"cannot read baseline file: {exc}") from exc
+    try:
+        data = json.loads(raw)
+    except ValueError as exc:
+        raise ValueError(f"baseline file is not valid JSON: {exc}") from exc
+    if not isinstance(data, dict):
+        raise ValueError("baseline file must be a JSON object")
+    schema = data.get("schema_version")
+    if schema != BASELINE_SCHEMA_VERSION:
+        raise ValueError(
+            f"unsupported baseline schema_version: {schema!r} "
+            f"(expected {BASELINE_SCHEMA_VERSION})"
+        )
+    fps = data.get("fingerprints")
+    if not isinstance(fps, list) or not all(isinstance(x, str) for x in fps):
+        raise ValueError("baseline file must contain a 'fingerprints' string list")
+    return set(fps)
+
+
+def apply_baseline(result: ScanResult, fingerprints: set[str]) -> int:
+    """Move active findings whose fingerprint is in the baseline to `baselined`."""
+    kept: list[Finding] = []
+    moved = 0
+    for f in result.findings:
+        if f.fingerprint and f.fingerprint in fingerprints:
+            f.baselined = True
+            result.baselined.append(f)
+            moved += 1
+        else:
+            kept.append(f)
+    result.findings = kept
+    return moved
+
+
+def save_baseline(path: Path, result: ScanResult) -> None:
+    manifest = build_baseline_manifest(result)
+    payload = json.dumps(manifest, indent=2, ensure_ascii=False) + "\n"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(payload, encoding="utf-8")
+
+
 def _sort_files_findings(findings: list[Finding]) -> None:
     findings.sort(
         key=lambda f: (
@@ -1184,10 +1506,12 @@ def scan_path(target: Path) -> ScanResult:
 
     ignore_cfg = load_ravisignore(root)
     inline_ignores: dict[str, dict[int, dict[str, str]]] = {}
+    line_map: dict[str, list[str]] = {}
     for rel, text in texts.items():
         parsed = build_inline_ignores(text)
         if parsed:
             inline_ignores[rel.as_posix()] = parsed
+        line_map[rel.as_posix()] = text.splitlines()
 
     def suppression_reason(f: Finding) -> str | None:
         raw_rule = ignore_cfg.match_rule(f.rule_id)
@@ -1254,6 +1578,9 @@ def scan_path(target: Path) -> ScanResult:
     tls_rule = RULE_BY_ID["RAVIS-NET-014"]
     remote_fetch_rule = RULE_BY_ID["RAVIS-SUP-015"]
     remote_code_rule = RULE_BY_ID["RAVIS-SUP-016"]
+    mcp_rule = RULE_BY_ID["RAVIS-MCP-017"]
+    agent_helper_rule = RULE_BY_ID["RAVIS-AGT-018"]
+    log_leak_rule = RULE_BY_ID["RAVIS-PII-019"]
 
     for rel in sorted(texts, key=lambda p: p.as_posix()):
         text = texts[rel]
@@ -1473,6 +1800,109 @@ def scan_path(target: Path) -> ScanResult:
                     )
                 )
 
+        # RAVIS-MCP-017: wildcard MCP/tool server bind and wildcard CORS + creds.
+        lines = text.splitlines()
+        for m in match_lines(WILDCARD_BIND_RE, text):
+            ln = line_number(text, m.start())
+            raw_line = lines[ln - 1] if 1 <= ln <= len(lines) else ""
+            call = _enclosing_call(text, m.start())
+            if not (
+                MCP_TOOL_CONTEXT_RE.search(raw_line)
+                or MCP_TOOL_CONTEXT_RE.search(call)
+            ):
+                continue
+            add(
+                make_finding(
+                    mcp_rule,
+                    file=rel_posix,
+                    line=ln,
+                    evidence=raw_line.strip()[:120],
+                    message=(
+                        "MCP/tool server bound to a wildcard address "
+                        "(0.0.0.0 / ::) detected."
+                    ),
+                )
+            )
+        for m in match_lines(CORS_WILDCARD_RE, text):
+            call = _enclosing_call(text, m.start())
+            if not CORS_CREDENTIALS_RE.search(call):
+                continue
+            ln = line_number(text, m.start())
+            add(
+                make_finding(
+                    mcp_rule,
+                    file=rel_posix,
+                    line=ln,
+                    evidence=line_snippet(text, ln),
+                    message=(
+                        "Wildcard CORS origin (allow_origins=[\"*\"]) combined with "
+                        "allow_credentials=True detected."
+                    ),
+                )
+            )
+
+        # RAVIS-AGT-018: dynamic shell helper and wildcard tool approval config.
+        for m in match_lines(SUBPROCESS_SHELL_TRUE_RE, text):
+            open_idx = text.find("(", m.start())
+            call = call_text_at(text, open_idx) if open_idx != -1 else ""
+            if not _is_dynamic_shell_command(call):
+                continue
+            ln = line_number(text, m.start())
+            add(
+                make_finding(
+                    agent_helper_rule,
+                    file=rel_posix,
+                    line=ln,
+                    evidence=line_snippet(text, ln),
+                    message=(
+                        "Dynamic shell execution helper (shell=True with variable or "
+                        "f-string command) detected."
+                    ),
+                )
+            )
+        if is_config_file(rel):
+            for label, pattern in AGENT_CONFIG_APPROVAL_PATTERNS:
+                for m in match_lines(pattern, text):
+                    ln = line_number(text, m.start())
+                    add(
+                        make_finding(
+                            agent_helper_rule,
+                            file=rel_posix,
+                            line=ln,
+                            evidence=line_snippet(text, ln),
+                            message=(
+                                f"Wildcard or bypassed tool approval in agent config "
+                                f"({label}) detected."
+                            ),
+                        )
+                    )
+
+        # RAVIS-PII-019: raw prompt / PII / credential payload written to logs.
+        for m in match_lines(LOG_SINK_RE, text):
+            open_idx = text.find("(", m.start())
+            call = call_text_at(text, open_idx, limit=1200) if open_idx != -1 else ""
+            if not call:
+                continue
+            if not (
+                SENSITIVE_LOG_KEY_RE.search(call)
+                or SENSITIVE_LOG_INTERP_RE.search(call)
+                or SENSITIVE_LOG_ARG_RE.search(call)
+            ):
+                continue
+            ln = line_number(text, m.start())
+            add(
+                make_finding(
+                    log_leak_rule,
+                    file=rel_posix,
+                    line=ln,
+                    evidence=line_snippet(text, ln),
+                    message=(
+                        "Log/print call writes a prompt, message payload, credential, "
+                        "or PII field directly to logs."
+                    ),
+                )
+            )
+
     # ---- Project-level context ----
     ai_project = False
     agent_project = False
@@ -1675,6 +2105,8 @@ def scan_path(target: Path) -> ScanResult:
 
     _sort_files_findings(findings)
     _sort_files_findings(suppressed)
+    _assign_fingerprints(findings, line_map)
+    _assign_fingerprints(suppressed, line_map)
 
     return ScanResult(
         target=str(target),
@@ -1727,7 +2159,9 @@ def _finding_block_lines(f: Finding, *, suppressed_label: str | None = None) -> 
     return lines
 
 
-def render_text(result: ScanResult, show_ignored: bool = False) -> str:
+def render_text(
+    result: ScanResult, show_ignored: bool = False, show_baseline: bool = False
+) -> str:
     summary = result.summary()
     by = summary["by_priority"]
     lines: list[str] = []
@@ -1741,14 +2175,15 @@ def render_text(result: ScanResult, show_ignored: bool = False) -> str:
     )
     lines.append(
         f"Summary: {summary['total']} finding(s) — P0: {by['P0']}, P1: {by['P1']}, "
-        f"P2: {by['P2']} · suppressed: {summary['suppressed']}"
+        f"P2: {by['P2']} · suppressed: {summary['suppressed']} · "
+        f"baselined: {summary['baselined']}"
     )
     lines.append("")
     if not result.findings:
-        if summary["suppressed"]:
+        if summary["suppressed"] or summary["baselined"]:
             lines.append(
-                f"No active heuristic findings ({summary['suppressed']} suppressed). "
-                "This does not certify compliance."
+                f"No active heuristic findings ({summary['suppressed']} suppressed, "
+                f"{summary['baselined']} baselined). This does not certify compliance."
             )
         else:
             lines.append("No heuristic findings. This does not certify compliance.")
@@ -1762,6 +2197,15 @@ def render_text(result: ScanResult, show_ignored: bool = False) -> str:
             lines.extend(
                 _finding_block_lines(f, suppressed_label=f.suppression or "suppressed")
             )
+    if show_baseline and result.baselined:
+        lines.append(f"Baselined findings ({len(result.baselined)}):")
+        lines.append("")
+        for f in result.baselined:
+            lines.extend(
+                _finding_block_lines(
+                    f, suppressed_label=f"baseline: {f.fingerprint or 'match'}"
+                )
+            )
     lines.append(
         "Heuristic static check only — not legal advice. Complete checklist-v0.1.md "
         "for full coverage."
@@ -1769,7 +2213,9 @@ def render_text(result: ScanResult, show_ignored: bool = False) -> str:
     return "\n".join(lines) + "\n"
 
 
-def render_markdown(result: ScanResult, show_ignored: bool = False) -> str:
+def render_markdown(
+    result: ScanResult, show_ignored: bool = False, show_baseline: bool = False
+) -> str:
     summary = result.summary()
     by = summary["by_priority"]
     out: list[str] = []
@@ -1784,6 +2230,7 @@ def render_markdown(result: ScanResult, show_ignored: bool = False) -> str:
         f"- **Findings:** {summary['total']} (P0: {by['P0']} · P1: {by['P1']} · P2: {by['P2']})"
     )
     out.append(f"- **Suppressed (ignored):** {summary['suppressed']}")
+    out.append(f"- **Baselined (known):** {summary['baselined']}")
     out.append("")
 
     def _loc(f: Finding) -> str:
@@ -1792,10 +2239,10 @@ def render_markdown(result: ScanResult, show_ignored: bool = False) -> str:
         )
 
     if not result.findings:
-        if summary["suppressed"]:
+        if summary["suppressed"] or summary["baselined"]:
             out.append(
-                f"No active heuristic findings ({summary['suppressed']} suppressed). "
-                "This does not certify compliance."
+                f"No active heuristic findings ({summary['suppressed']} suppressed, "
+                f"{summary['baselined']} baselined). This does not certify compliance."
             )
         else:
             out.append("No heuristic findings. This does not certify compliance.")
@@ -1834,6 +2281,17 @@ def render_markdown(result: ScanResult, show_ignored: bool = False) -> str:
             out.append(
                 f"| {f.priority} | {f.rule_id} | {f.checklist_id} | {_loc(f)} | "
                 f"{f.title} | {sup} |"
+            )
+        out.append("")
+    if show_baseline and result.baselined:
+        out.append("## Baselined findings")
+        out.append("")
+        out.append("| Priority | Rule | Checklist | Location | Finding | Fingerprint |")
+        out.append("| --- | --- | --- | --- | --- | --- |")
+        for f in result.baselined:
+            out.append(
+                f"| {f.priority} | {f.rule_id} | {f.checklist_id} | {_loc(f)} | "
+                f"{f.title} | `{f.fingerprint}` |"
             )
         out.append("")
     out.append(
@@ -1925,7 +2383,8 @@ def _sarif_result(finding: Finding) -> dict[str, object]:
         "partialFingerprints": {
             "ravisRuleLocation/v1": (
                 f"{finding.rule_id}:{finding.file or ''}:{finding.line or 0}"
-            )
+            ),
+            "ravisFingerprint/v1": finding.fingerprint or "",
         },
         "properties": {
             "priority": finding.priority,
@@ -1959,6 +2418,13 @@ def _sarif_result(finding: Finding) -> dict[str, object]:
                 "justification": finding.suppression or "suppressed",
             }
         ]
+    elif finding.baselined:
+        entry["suppressions"] = [
+            {
+                "kind": "external",
+                "justification": f"baseline: {finding.fingerprint}",
+            }
+        ]
     if finding.file:
         region: dict[str, object] = {
             "startLine": finding.line if finding.line and finding.line > 0 else 1
@@ -1976,13 +2442,17 @@ def _sarif_result(finding: Finding) -> dict[str, object]:
     return entry
 
 
-def render_sarif(result: ScanResult, show_ignored: bool = False) -> str:
+def render_sarif(
+    result: ScanResult, show_ignored: bool = False, show_baseline: bool = False
+) -> str:
     """Render the scan result as valid SARIF 2.1.0 JSON (GitHub Code Scanning)."""
     summary = result.summary()
     by = summary["by_priority"]
     results = [_sarif_result(f) for f in result.findings]
     if show_ignored:
         results.extend(_sarif_result(f) for f in result.suppressed)
+    if show_baseline:
+        results.extend(_sarif_result(f) for f in result.baselined)
     run: dict[str, object] = {
         "tool": {
             "driver": {
@@ -2011,6 +2481,7 @@ def render_sarif(result: ScanResult, show_ignored: bool = False) -> str:
             "findingsP1": by["P1"],
             "findingsP2": by["P2"],
             "suppressedTotal": summary["suppressed"],
+            "baselinedTotal": summary["baselined"],
         },
     }
     sarif: dict[str, object] = {
@@ -2044,7 +2515,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="ravis_scan.py",
         description=(
-            "RAVIS static scanner v0.4 — heuristic EU AI Act & agentic-AI security "
+            "RAVIS static scanner v0.5 — heuristic EU AI Act & agentic-AI security "
             "checks mapped to checklist-v0.1.md (52 items). Not legal advice."
         ),
     )
@@ -2072,6 +2543,29 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help=(
             "include suppressed (ignored) findings in the report instead of only "
+            "counting them in the summary"
+        ),
+    )
+    parser.add_argument(
+        "--baseline",
+        metavar="FILE",
+        default=None,
+        help=(
+            "suppress findings whose fingerprints are recorded in baseline FILE so "
+            "only new findings count toward --fail-on"
+        ),
+    )
+    parser.add_argument(
+        "--save-baseline",
+        metavar="FILE",
+        default=None,
+        help="write a JSON baseline manifest of current finding fingerprints to FILE",
+    )
+    parser.add_argument(
+        "--show-baseline",
+        action="store_true",
+        help=(
+            "include findings suppressed by --baseline in the report instead of only "
             "counting them in the summary"
         ),
     )
@@ -2118,21 +2612,55 @@ def main(argv: Iterable[str] | None = None) -> int:
         sys.stderr.write(f"error: {exc}\n")
         return 2
 
+    if args.baseline:
+        try:
+            baseline_fps = load_baseline(Path(args.baseline))
+        except ValueError as exc:
+            sys.stderr.write(f"error: {exc}\n")
+            return 2
+        apply_baseline(result, baseline_fps)
+
+    if args.save_baseline:
+        try:
+            save_baseline(Path(args.save_baseline), result)
+        except OSError as exc:
+            sys.stderr.write(f"error: cannot write baseline file: {exc}\n")
+            return 2
+        sys.stderr.write(
+            f"{TOOL_NAME}: wrote baseline manifest "
+            f"({len(baseline_fingerprints(result))} fingerprint(s)) to {args.save_baseline}\n"
+        )
+
     if args.format == "json":
         payload = (
             json.dumps(
-                result.to_dict(show_ignored=args.show_ignored),
+                result.to_dict(
+                    show_ignored=args.show_ignored,
+                    show_baseline=args.show_baseline,
+                ),
                 indent=2,
                 ensure_ascii=False,
             )
             + "\n"
         )
     elif args.format == "sarif":
-        payload = render_sarif(result, show_ignored=args.show_ignored)
+        payload = render_sarif(
+            result,
+            show_ignored=args.show_ignored,
+            show_baseline=args.show_baseline,
+        )
     elif args.format == "markdown":
-        payload = render_markdown(result, show_ignored=args.show_ignored)
+        payload = render_markdown(
+            result,
+            show_ignored=args.show_ignored,
+            show_baseline=args.show_baseline,
+        )
     else:
-        payload = render_text(result, show_ignored=args.show_ignored)
+        payload = render_text(
+            result,
+            show_ignored=args.show_ignored,
+            show_baseline=args.show_baseline,
+        )
 
     if args.output:
         out_path = Path(args.output)

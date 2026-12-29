@@ -1,4 +1,4 @@
-# RAVIS Scanner — `ravis_scan.py` (v0.4.0)
+# RAVIS Scanner — `ravis_scan.py` (v0.5.0)
 
 A **zero-dependency, Python 3 standard-library-only** static scanner that maps a
 repository to the **RAVIS EU AI Act & Agentic AI Security Checklist v0.1**
@@ -31,6 +31,11 @@ python3 eu-ai-security/scanner/ravis_scan.py . --format sarif --output ravis-res
 # Show findings that were suppressed by .ravisignore or inline comments
 python3 eu-ai-security/scanner/ravis_scan.py . --show-ignored
 
+# Baseline: record current findings, then gate CI only on NEW findings
+python3 eu-ai-security/scanner/ravis_scan.py . --save-baseline ravis-baseline.json --fail-on none
+python3 eu-ai-security/scanner/ravis_scan.py . --baseline ravis-baseline.json --fail-on p0
+python3 eu-ai-security/scanner/ravis_scan.py . --baseline ravis-baseline.json --show-baseline
+
 # List the rules and their checklist mapping
 python3 eu-ai-security/scanner/ravis_scan.py --list-rules
 ```
@@ -40,21 +45,26 @@ python3 eu-ai-security/scanner/ravis_scan.py --list-rules
 ```text
 python3 ravis_scan.py <target_dir> [--format text|json|markdown|sarif]
                       [--output FILE] [--fail-on p0|p1|none]
-                      [--show-ignored] [--list-rules]
+                      [--show-ignored] [--show-baseline]
+                      [--baseline FILE] [--save-baseline FILE]
+                      [--list-rules]
 ```
 
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `--format` | `text` | `text`, `json`, `markdown`, or `sarif` (SARIF 2.1.0) output |
 | `--output` | stdout | Write the report to `FILE` instead of stdout (e.g. `ravis-results.sarif`) |
-| `--fail-on` | `p0` | Exit `1` if an active (non-suppressed) finding at this priority or higher exists: `p0` (P0 only), `p1` (P0 or P1), `none` (always exit `0` unless the scan failed) |
-| `--show-ignored` | off | Include suppressed findings in the report instead of only counting them (new in v0.4.0) |
+| `--fail-on` | `p0` | Exit `1` if an active (non-suppressed, non-baselined) finding at this priority or higher exists: `p0` (P0 only), `p1` (P0 or P1), `none` (always exit `0` unless the scan failed) |
+| `--show-ignored` | off | Include suppressed findings in the report instead of only counting them (v0.4.0) |
+| `--baseline FILE` | — | Suppress findings whose fingerprint is recorded in baseline `FILE`; CI gates only on new findings (v0.5.0) |
+| `--save-baseline FILE` | — | Write a JSON baseline manifest (`schema_version`, `tool_version`, `fingerprints`) of current findings (v0.5.0) |
+| `--show-baseline` | off | Include baseline-matched findings in the report (marked `baselined`) (v0.5.0) |
 | `--list-rules` | — | Print the rule catalogue with checklist IDs and exit |
-| `--version` | — | Print `ravis-scan 0.4.0` |
+| `--version` | — | Print `ravis-scan 0.5.0` |
 
 Exit codes: **0** = no active finding at or above the threshold, **1** = policy failure
 (active findings at/above `--fail-on`), **2** = usage or scan error.
-Suppressed findings never count toward `--fail-on`.
+Suppressed and baselined findings never count toward `--fail-on`.
 
 Skipped directories: `.git`, `node_modules`, `venv`/`.venv`, `dist`, `build`, `target`,
 `vendor`, caches, and similar. Binary files and files larger than 1 MB are skipped.
@@ -62,7 +72,7 @@ Secrets are **masked** in output (never printed in full).
 
 ---
 
-## Rules (16 heuristics)
+## Rules (19 heuristics)
 
 Each finding carries the mapped **checklist item ID** (`EAS-xx`), its **priority**
 (`P0` / `P1` / `P2`, aligned with the checklist), file and line (when applicable),
@@ -86,6 +96,9 @@ masked evidence, references (EU AI Act / OWASP / GDPR), and a remediation.
 | `RAVIS-NET-014` | P1 | `EAS-22` | **TLS certificate verification disabled (new in v0.4.0):** `verify=False` / `"verify": false` (Python, JS, YAML), Node `rejectUnauthorized: false` and `NODE_TLS_REJECT_UNAUTHORIZED=0`, `ssl._create_unverified_context`, `ssl.CERT_NONE`, `check_hostname = False`, Go `InsecureSkipVerify: true`, `curl --insecure`, `wget --no-check-certificate` | OWASP ASI07, LLM04, LLM02; GDPR Art. 32; EU AI Act Art. 15 |
 | `RAVIS-SUP-015` | P1 | `EAS-30` | **Mutable remote model/prompt fetch (new in v0.4.0):** Hugging Face URLs pinned to `main` / `master` / `latest` / `HEAD` / `refs/heads/...` (`.../resolve/main/...`), `raw.githubusercontent.com/.../main/...`, `github.com/.../raw|blob/main/...`, `revision="main"`, and `http://` model/prompt/weight/checkpoint URLs (localhost is skipped) | OWASP LLM04, ASI04; EU AI Act Art. 11 + Annex IV |
 | `RAVIS-SUP-016` | P0 | `EAS-30` | **Remote code loading for models (new in v0.4.0):** `trust_remote_code=True` (Python or config), `--trust-remote-code`, and `allow_remote_code` / `enable_remote_code` / `use_remote_code` / `remote_code` set to true | OWASP LLM04, ASI04, ASI05; EU AI Act Art. 15 |
+| `RAVIS-MCP-017` | P1 | `EAS-22` | **Wildcard or unauthenticated MCP/tool server binding (new in v0.5.0):** `host="0.0.0.0"` / `"::"` bind or `0.0.0.0:<port>` URL in an MCP / FastMCP / tool-server / agent-server context, and `allow_origins=["*"]` combined with `allow_credentials=True` in the same call | OWASP ASI07, LLM03, ASI02; EU AI Act Art. 15 |
+| `RAVIS-AGT-018` | P0 | `EAS-18` | **Unrestricted shell helper or wildcard tool approval in agent config (new in v0.5.0):** `subprocess.*(..., shell=True)` with a variable, f-string, or concatenated command (static quoted literal is left to `EXE-004`); in `.yaml`/`.yml`/`.json`/`.toml` agent configs: `allowed_tools: ["*"]`, `auto_approve: true`, `require_approval: false`, `approval_mode: auto`/`never` | OWASP LLM03, ASI02, ASI05; EU AI Act Art. 14, 15 |
+| `RAVIS-PII-019` | P0 | `EAS-25` | **Raw prompt or credential/PII payload written to logs (new in v0.5.0):** `logger.*` / `logging.*` / `console.*` / `print` / `pprint` calls whose call text contains `prompt`, `messages`, `api_key`, `authorization`, `cookie`, `password`, `secret`, `access_token`, `session_token`, `credentials`, or Korean `주민등록번호` / `비밀번호` (key-value, `{interpolation}`, or bare argument form) | OWASP LLM02, LLM08; GDPR Art. 5, 32; EU AI Act Art. 15 |
 
 ### How "AI project" is detected
 
@@ -103,7 +116,7 @@ A documentation-only repository (like RAVIS itself) is **not** treated as an AI 
 An "agent project" is an AI project that also shows tool/agent hints (`tools = [...]`,
 `tool_choice`, `@tool`, `mcp.server`, …).
 
-The pattern rules (`SEC-*`, `EXE-*`, `AGT-*`, `NET-014`, `SUP-015`, `SUP-016`) run on
+The pattern rules (`SEC-*`, `EXE-*`, `AGT-*`, `MCP-017`, `NET-014`, `SUP-015`, `SUP-016`, `PII-019`) run on
 code and config files regardless of whether the target looks like an AI project.
 
 ---
@@ -157,14 +170,74 @@ generated_call()  # ravis-ignore: all
 
 ---
 
+## Baseline regression gating (`--save-baseline` / `--baseline` — new in v0.5.0)
+
+For an existing codebase with accepted findings, record a baseline once and let CI fail
+only on **new** findings:
+
+```bash
+# 1. Record current findings (JSON manifest with schema_version, tool_version, fingerprints)
+python3 eu-ai-security/scanner/ravis_scan.py . --save-baseline ravis-baseline.json --fail-on none
+
+# 2. In CI: fail only when a finding is NOT in the baseline (exit 0 when all are known)
+python3 eu-ai-security/scanner/ravis_scan.py . --baseline ravis-baseline.json --fail-on p0 \
+  --format sarif --output ravis-results.sarif
+
+# 3. Audit what the baseline is hiding
+python3 eu-ai-security/scanner/ravis_scan.py . --baseline ravis-baseline.json --show-baseline
+```
+
+### How fingerprints work
+
+Each finding gets a deterministic fingerprint:
+
+```text
+<RULE_ID>:<normalized relative path>:<sha256(normalized line content)[:16]>
+```
+
+- It uses the **normalized line content**, not the line number, so adding imports or
+  comments above a finding does not invalidate the baseline. (Line numbers still move,
+  and the finding still reports its current line.)
+- Duplicate identical fingerprints get a stable `#2`, `#3` suffix in order of appearance.
+- File-level findings without a line (e.g. `SEC-002`) and absence findings (`HUM-007`,
+  `LOG-009`, `DSC-010`, `GOV-012`) hash their file path and evidence description instead.
+- Only the hash is stored — the manifest never contains source lines or secret values.
+
+### Manifest format
+
+```json
+{
+  "schema_version": 1,
+  "tool_version": "0.5.0",
+  "fingerprints": [
+    "RAVIS-SEC-001:app.py:5d41402abc4b2a76",
+    "RAVIS-EXE-004:tools/run.py:1b2e3f4a5c6d7e8f"
+  ]
+}
+```
+
+- `--baseline FILE`: findings whose fingerprint is in the manifest move to the
+  **baselined** list and no longer count toward `--fail-on`. The summary always reports
+  `baselined: N`; `--show-baseline` lists them in text / JSON (`baselined_findings`) /
+  Markdown / SARIF (`suppressions[].kind` = `external`, justification `baseline: <fp>`).
+- `--save-baseline FILE` combined with `--baseline FILE` regenerates the manifest from the
+  full current finding set (old baseline + new findings), which is a quick way to accept
+  reviewed findings.
+- A missing, malformed, or wrong-`schema_version` baseline file is an error (exit `2`),
+  never silently ignored.
+- Suppressed (`.ravisignore` / inline) findings are not written to the baseline; only
+  active findings are fingerprinted.
+
+---
+
 ## Output examples
 
 ### `--format text`
 
 ```text
-ravis-scan v0.4.0 — static EU AI Act & agentic-AI security heuristics
+ravis-scan v0.5.0 — static EU AI Act & agentic-AI security heuristics
 Target: demo-ai-app (14 text files scanned · AI project: yes · Agent project: yes)
-Summary: 2 finding(s) — P0: 1, P1: 1, P2: 0 · suppressed: 1
+Summary: 2 finding(s) — P0: 1, P1: 1, P2: 0 · suppressed: 1 · baselined: 0
 
 [P0] RAVIS-SEC-001 · Hardcoded secret or credential — checklist EAS-25
     file: app.py:12
@@ -190,7 +263,7 @@ and each suppressed entry shows `suppressed by: inline: line 14: # ravis-ignore:
 ```json
 {
   "tool": "ravis-scan",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "target": "demo-ai-app",
   "scanned_files": 14,
   "ai_project": true,
@@ -200,7 +273,8 @@ and each suppressed entry shows `suppressed by: inline: line 14: # ravis-ignore:
     "by_priority": {"P0": 1, "P1": 0, "P2": 0},
     "rules_triggered": ["RAVIS-SEC-001"],
     "suppressed": 0,
-    "suppressed_by_source": {}
+    "suppressed_by_source": {},
+    "baselined": 0
   },
   "findings": [
     {
@@ -215,7 +289,8 @@ and each suppressed entry shows `suppressed by: inline: line 14: # ravis-ignore:
       "line": 12,
       "evidence": "sk-p…[redacted:51 chars]",
       "message": "Hardcoded openai/anthropic-key pattern detected.",
-      "remediation": "Remove the literal value, rotate the exposed credential, and load it at runtime from a secret manager or environment variable (never from source, prompts, or logs)."
+      "remediation": "Remove the literal value, rotate the exposed credential, and load it at runtime from a secret manager or environment variable (never from source, prompts, or logs).",
+      "fingerprint": "RAVIS-SEC-001:app.py:5d41402abc4b2a76"
     }
   ]
 }
@@ -240,8 +315,8 @@ library.
 
 - `$schema` (`https://json.schemastore.org/sarif-2.1.0.json`), `version: "2.1.0"`, one
   `runs[]` entry.
-- `runs[0].tool.driver`: `name` (`ravis-scan`), `version` / `semanticVersion` (`0.4.0`),
-  `informationUri`, and `rules[]` — one descriptor per rule (16) with `id`, `name`,
+- `runs[0].tool.driver`: `name` (`ravis-scan`), `version` / `semanticVersion` (`0.5.0`),
+  `informationUri`, and `rules[]` — one descriptor per rule (19) with `id`, `name`,
   `shortDescription`, `fullDescription`, `help` (text + markdown), `helpUri`,
   `defaultConfiguration.level`, and `properties` (`priority`, `checklistId` = `EAS-xx`,
   `checklistSection`, `checklistQuestion`, `references`, `euAiAct`, `owasp`, `iso`,
@@ -256,6 +331,10 @@ library.
   suppressed findings are appended to `results[]` with a standard `suppressions` array
   (`kind`: `inSource` for inline directives, `external` for `.ravisignore`, plus
   `justification`).
+- `runs[0].properties.baselinedTotal` counts baseline-matched findings. With
+  `--show-baseline`, those results are appended with `suppressions[].kind` = `external` and
+  justification `baseline: <fingerprint>`. Each result also carries
+  `partialFingerprints["ravisFingerprint/v1"]`.
 - Secrets remain **masked** in evidence and snippets; full secret values never appear.
 
 ```json
@@ -267,7 +346,7 @@ library.
       "tool": {
         "driver": {
           "name": "ravis-scan",
-          "version": "0.4.0",
+          "version": "0.5.0",
           "informationUri": "https://github.com/Rafael-JaHoon-Kim/RAVIS_Rafael-JAVIS",
           "rules": [
             {
@@ -337,6 +416,14 @@ enabled here by default.
   directive or `.ravisignore` entry. Suppressed findings stay visible through the summary
   count and `--show-ignored`, so reviewers can audit them, but the scanner does not
   enforce who may suppress.
+- **Baseline is content-fingerprinted, not semantic.** Fingerprints use the flagged
+  line's normalized text, so a line edit to the finding (even a comment at the end of the
+  line) becomes a "new" finding. Long-lived baselines should be reviewed and
+  regenerated; a baseline file can become stale as code changes.
+- **Log-leak rule is call-text based.** `PII-019` looks inside a single `logger.*` /
+  `print` / `console.*` call (up to the matching parenthesis) for sensitive field names;
+  payloads built in a variable first (`payload = {...}; logger.info(payload)`) are not
+  followed.
 - **Language coverage** is mostly Python / JavaScript / TypeScript / shell and common
   config formats (`.json`, `.yaml`, `.toml`, `.ini`, `.cfg`). Other languages are only
   partially covered by the generic secret and agent rules.
@@ -362,7 +449,7 @@ enabled here by default.
 python3 -m unittest discover -s eu-ai-security/scanner -v
 ```
 
-29 `unittest` cases cover positive and negative cases for every rule (including the four
+38 `unittest` cases cover positive and negative cases for every rule (including the four
 v0.4.0 rules: insecure deserialization, disabled TLS verification, mutable remote
 model/prompt fetch, remote code loading), inline `# ravis-ignore` and `.ravisignore`
 suppression (path globs, `!` negation, `rule:` suppression, `--show-ignored` across text
@@ -371,13 +458,33 @@ level and rule-index mapping, empty-result SARIF, `--output` file writing, exit 
 secret masking, and a clean self-scan of this repository. No third-party test
 dependencies.
 
+v0.5.0 adds **9 more** cases (38 total): wildcard MCP/tool server bind vs localhost,
+wildcard CORS with and without credentials, dynamic shell helper vs static command,
+wildcard/bypassed tool approval in agent YAML config, raw prompt/credential log calls vs
+safe metadata logs, baseline manifest save/filter/`--show-baseline` across text / JSON /
+Markdown / SARIF, line-number-shift resilience, new-finding-only gating, baseline
+regeneration, and invalid baseline error handling (exit `2`).
+
 ## 한국어 핵심 요약
 
 `ravis_scan.py`는 **설치·외부 패키지 없이 Python 3 표준 라이브러리만으로** 실행되는
 정적 점검 CLI입니다. 저장소를 훑어 `checklist-v0.1.md`(52개 항목)의 해당 ID·우선순위
 (P0/P1/P2)와 함께 결과를 보여 줍니다.
 
-- **실행**: `python3 eu-ai-security/scanner/ravis_scan.py <대상폴더> [--format text|json|markdown|sarif] [--output FILE] [--fail-on p0|p1|none] [--show-ignored]`
+- **실행**: `python3 eu-ai-security/scanner/ravis_scan.py <대상폴더> [--format text|json|markdown|sarif] [--output FILE] [--fail-on p0|p1|none] [--show-ignored] [--show-baseline] [--baseline FILE] [--save-baseline FILE]`
+- **v0.5.0 (2026-12-30)**: 규칙 3개 추가(총 19개)와 **베이스라인 회귀 게이팅**.
+  - `RAVIS-MCP-017` (P1, EAS-22): MCP·도구 서버의 와일드카드 바인딩(`host="0.0.0.0"` /
+    `::` 등)과 `allow_origins=["*"]` + `allow_credentials=True` 조합
+  - `RAVIS-AGT-018` (P0, EAS-18): 동적 셸 헬퍼(`shell=True`에 변수·f-string 명령) 및
+    에이전트 설정의 와일드카드/자동 도구 승인(`allowed_tools: ["*"]`, `auto_approve: true`,
+    `require_approval: false`, `approval_mode: auto|never`)
+  - `RAVIS-PII-019` (P0, EAS-25): 로그·print 호출에 프롬프트·메시지·API 키·인증 토큰·
+    비밀번호 등 민감 필드를 그대로 기록
+  - **베이스라인**: `--save-baseline FILE`로 결정적 지문(규칙 ID + 정규화 경로 + 줄 내용
+    해시 — 줄 번호 이동에 견딤)을 담은 JSON 매니페스트(`schema_version`·`tool_version`·
+    `fingerprints`)를 저장하면, `--baseline FILE`은 기존 발견을 억제해 **새 발견만**
+    `--fail-on`에 반영합니다. 요약에 `baselined` 건수가 항상 표시되고 `--show-baseline`으로
+    베이스라인 처리된 항목을 text/JSON/Markdown/SARIF에서 감사할 수 있습니다.
 - **v0.4.0 (2026-12-28)**: 에이전트·LLM 공급망/런타임 규칙 4개 추가(총 16개)와 억제(ignore)
   지원.
   - `RAVIS-EXE-013` (P0, EAS-26): 안전하지 않은 역직렬화 — `pickle`/`dill`/`joblib`/`marshal`
@@ -402,23 +509,41 @@ dependencies.
   Scanning(GHAS)이 켜져 있어야 동작하므로, 꺼진 저장소에서는 아티팩트 업로드만 남기고 그
   단계를 지우면 CI가 실패하지 않습니다. 이 저장소 자체에는 워크플로가 활성화되어 있지
   않습니다.
-- **규칙 16개** (기존 12개 + v0.4.0 4개): 하드코딩된 API 키·시크릿(`SEC-001`), 커밋된
+- **규칙 19개** (기존 16개 + v0.5.0 3개): 하드코딩된 API 키·시크릿(`SEC-001`), 커밋된
   `.env`·키 파일(`SEC-002`), `eval`/`exec`·`new Function`(`EXE-003`), `shell=True`·`os.system`
   류 셸 실행(`EXE-004`), 에이전트 권한 우회 플래그(`AGT-005`), 와일드카드 도구 권한
   (`AGT-006`), 사람 승인·킬스위치 신호 부재(`HUM-007`), 프롬프트 파일의 신뢰할 수 없는
   입력 경계 문구 부재(`PRM-008`), 감사 로그 신호 부재(`LOG-009`), AI 상호작용 고지 부재
   (`DSC-010`), AI SDK 버전 미고정(`SUP-011`), `SECURITY.md` 부재(`GOV-012`), 안전하지 않은
   역직렬화(`EXE-013`), TLS 검증 비활성화(`NET-014`), 가변 원격 참조·평문 HTTP
-  (`SUP-015`), 원격 코드 로딩(`SUP-016`).
+  (`SUP-015`), 원격 코드 로딩(`SUP-016`), MCP·도구 서버 와일드카드 바인딩·CORS(`MCP-017`),
+  동적 셸 헬퍼·에이전트 설정 와일드카드 승인(`AGT-018`), 민감 정보 로그 기록(`PII-019`).
 - **출력 안전**: 탐지된 시크릿 값은 마스킹(`sk-p…[redacted:N chars]`)되어 출력됩니다.
 - **종료 코드**: `--fail-on p0`이면 활성(억제되지 않은) P0 이슈가 있을 때 1, 없으면 0
   (CI 연동용). 억제된 항목은 실패에 포함되지 않습니다.
-- **테스트**: `python3 -m unittest discover -s eu-ai-security/scanner -v` (29개 통과).
+- **테스트**: `python3 -m unittest discover -s eu-ai-security/scanner -v` (38개 통과).
 - **면책**: 규칙 기반 **휴리스틱 정적 점검**이며 법률 자문·보안 보증·컴플라이언스 인증이
   아닙니다. 발견 항목은 사람이 검토하고, 최종 판단은 체크리스트와 공식 원문으로 하세요.
 
 ## Changelog
 
+- **v0.5.0 (2026-12-30)** — Baseline regression gating and three new rules (19 total):
+  - `RAVIS-MCP-017` (P1, `EAS-22`): wildcard MCP/tool-server bind (`host="0.0.0.0"` / `::`
+    in an MCP/FastMCP/tool-server/agent-server context) and `allow_origins=["*"]` with
+    `allow_credentials=True`.
+  - `RAVIS-AGT-018` (P0, `EAS-18`): `subprocess.*(..., shell=True)` with a dynamic
+    (variable / f-string / concatenated) command, and wildcard or bypassed tool approval
+    in agent config files (`allowed_tools: ["*"]`, `auto_approve: true`,
+    `require_approval: false`, `approval_mode: auto|never`).
+  - `RAVIS-PII-019` (P0, `EAS-25`): `logger.*` / `logging.*` / `console.*` / `print` calls
+    that write `prompt`, `messages`, `api_key`, `authorization`, `cookie`, `password`,
+    `secret`, tokens, or credentials to logs.
+  - Baseline: deterministic fingerprints (`rule:path:sha256(line)[:16]`, line-shift
+    resilient), `--save-baseline FILE` (`schema_version`, `tool_version`, `fingerprints`),
+    `--baseline FILE` (suppresses known findings; summary reports `baselined` count),
+    `--show-baseline` audit output across text / JSON / Markdown / SARIF, `fingerprint`
+    field in JSON and SARIF `partialFingerprints["ravisFingerprint/v1"]`. 38 unit tests.
+    Still zero dependencies (Python 3 standard library only).
 - **v0.4.0 (2026-12-28)** — Four new agentic/LLM supply-chain & runtime rules (16 rules
   total): `RAVIS-EXE-013` insecure deserialization, `RAVIS-NET-014` TLS verification
   disabled, `RAVIS-SUP-015` mutable remote model/prompt ref or plain HTTP,

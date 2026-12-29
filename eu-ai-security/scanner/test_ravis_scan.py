@@ -319,7 +319,7 @@ class CliTests(unittest.TestCase):
             self.assertEqual(proc.returncode, 0, proc.stderr)
             data = json.loads(proc.stdout)
             self.assertEqual(data["summary"]["total"], 0)
-            self.assertEqual(data["version"], "0.4.0")
+            self.assertEqual(data["version"], "0.5.0")
             self.assertTrue(data["ai_project"])
 
             leak = Path(tmp) / "leak.py"
@@ -351,7 +351,7 @@ class CliTests(unittest.TestCase):
         self.assertEqual(proc.returncode, 0)
         for rule_id in ("RAVIS-SEC-001", "RAVIS-EXE-003", "RAVIS-DSC-010"):
             self.assertIn(rule_id, proc.stdout)
-        self.assertEqual(len(ravis_scan.RULES), 16)
+        self.assertEqual(len(ravis_scan.RULES), 19)
 
     def test_repository_self_scan_is_clean(self):
         result = ravis_scan.scan_path(REPO_ROOT)
@@ -385,13 +385,13 @@ class SarifTests(unittest.TestCase):
             run = payload["runs"][0]
             driver = run["tool"]["driver"]
             self.assertEqual(driver["name"], "ravis-scan")
-            self.assertEqual(driver["version"], "0.4.0")
-            self.assertEqual(driver["semanticVersion"], "0.4.0")
+            self.assertEqual(driver["version"], "0.5.0")
+            self.assertEqual(driver["semanticVersion"], "0.5.0")
             self.assertTrue(driver["informationUri"].startswith("https://"))
 
             rules = driver["rules"]
             self.assertEqual(len(rules), len(ravis_scan.RULES))
-            self.assertEqual(len(rules), 16)
+            self.assertEqual(len(rules), 19)
             rule_by_id = {r["id"]: r for r in rules}
             for rule in ravis_scan.RULES:
                 self.assertIn(rule.id, rule_by_id)
@@ -460,7 +460,7 @@ class SarifTests(unittest.TestCase):
             self.assertEqual(run["results"], [])
             self.assertEqual(payload["version"], "2.1.0")
             self.assertEqual(run["properties"]["findingsTotal"], 0)
-            self.assertEqual(len(run["tool"]["driver"]["rules"]), 16)
+            self.assertEqual(len(run["tool"]["driver"]["rules"]), 19)
 
     def test_sarif_cli_and_output_file(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -740,6 +740,314 @@ class SuppressionTests(unittest.TestCase):
             self.assertEqual(len(run["results"]), 1)
             self.assertEqual(run["results"][0]["ruleId"], "RAVIS-EXE-004")
             self.assertEqual(run["results"][0]["suppressions"][0]["kind"], "inSource")
+
+
+# v0.5.0 fixture pieces (split so the self-scan of this repository stays clean).
+WILDCARD_IP = "0.0." + "0.0"
+CORS_ORIGINS_KEY = "allow_" + "origins"
+CORS_CREDS_KEY = "allow_" + "credentials"
+LOG_INFO = "logger." + "info("
+LOG_DEBUG = "logger." + "debug("
+PRINT_OPEN = "pri" + "nt("
+SHELL_TRUE = "shell" + "=True"
+STAR = "*"
+
+
+class NewRuleV05Tests(unittest.TestCase):
+    def test_mcp_wildcard_bind_flagged_and_localhost_ignored(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lines = [
+                "from mcp." + "server.fastmcp import FastMCP",  # 1
+                "mcp = FastMCP('demo')",  # 2
+                "mcp.run(transport='sse', host='" + WILDCARD_IP + "', port=8000)",  # 3 flagged
+                "mcp.run(transport='sse', host='127.0.0.1', port=8000)",  # 4 ok
+                "uvicorn.run(app, host='" + WILDCARD_IP + "', port=9000)",  # 5 ok (no MCP context)
+            ]
+            write(tmp, "server.py", "\n".join(lines) + "\n")
+            result = ravis_scan.scan_path(Path(tmp))
+            mcp = [f for f in result.findings if f.rule_id == "RAVIS-MCP-017"]
+            self.assertEqual(sorted(f.line for f in mcp), [3])
+            for f in mcp:
+                self.assertEqual(f.priority, "P1")
+                self.assertEqual(f.checklist_id, "EAS-22")
+
+    def test_cors_wildcard_with_credentials_flagged(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bad = [
+                "from fastapi.middleware.cors import CORSMiddleware",  # 1
+                "app.add_middleware(",  # 2
+                "    CORSMiddleware,",  # 3
+                "    " + CORS_ORIGINS_KEY + "=['" + STAR + "'],",  # 4 flagged
+                "    " + CORS_CREDS_KEY + "=True,",  # 5
+                ")",  # 6
+            ]
+            ok = [
+                "app.add_middleware(",  # 1
+                "    CORSMiddleware,",  # 2
+                "    " + CORS_ORIGINS_KEY + "=['https://app.example'],",  # 3 ok
+                "    " + CORS_CREDS_KEY + "=True,",  # 4
+                ")",  # 5
+                "app.add_middleware(CORSMiddleware, " + CORS_ORIGINS_KEY + "=['" + STAR + "'])",  # 6 ok (no creds)
+            ]
+            write(tmp, "bad_cors.py", "\n".join(bad) + "\n")
+            write(tmp, "ok_cors.py", "\n".join(ok) + "\n")
+            result = ravis_scan.scan_path(Path(tmp))
+            mcp = [f for f in result.findings if f.rule_id == "RAVIS-MCP-017"]
+            self.assertEqual([(f.file, f.line) for f in mcp], [("bad_cors.py", 4)])
+            self.assertEqual(mcp[0].priority, "P1")
+            self.assertEqual(mcp[0].checklist_id, "EAS-22")
+
+    def test_dynamic_shell_and_config_wildcard_approval_flagged(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            shell_code = (
+                "import subprocess\n"
+                "def run(cmd):\n"
+                "    subprocess.run(cmd, " + SHELL_TRUE + ")\n"  # 3 flagged
+                "    subprocess.run(f'ls {cmd}', " + SHELL_TRUE + ")\n"  # 4 flagged
+                "    subprocess.run('ls -la', " + SHELL_TRUE + ")\n"  # 5 static literal
+                "    subprocess.run('ls ' + cmd, " + SHELL_TRUE + ")\n"  # 6 flagged
+            )
+            write(tmp, "shell_tool.py", shell_code)
+            agent_yaml = (
+                "allowed_tools: ['" + STAR + "']\n"
+                "auto_approve: " + "true\n"
+                "require_approval: " + "false\n"
+                "approval_mode: 'auto'\n"
+                "tools: ['search', 'read']\n"
+            )
+            write(tmp, "agent.yaml", agent_yaml)
+            result = ravis_scan.scan_path(Path(tmp))
+            agt = [f for f in result.findings if f.rule_id == "RAVIS-AGT-018"]
+            shell_lines = sorted(f.line for f in agt if f.file == "shell_tool.py")
+            self.assertEqual(shell_lines, [3, 4, 6])
+            cfg_lines = sorted(f.line for f in agt if f.file == "agent.yaml")
+            self.assertEqual(cfg_lines, [1, 2, 3, 4])
+            for f in agt:
+                self.assertEqual(f.priority, "P0")
+                self.assertEqual(f.checklist_id, "EAS-18")
+
+    def test_raw_prompt_and_secret_logging_flagged_and_metadata_log_ignored(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lines = [
+                "import logging",  # 1
+                "logger = logging.getLogger(__name__)",  # 2
+                "def chat(prompt, password, headers, messages):",  # 3
+                "    " + LOG_INFO + "'prompt=%s', prompt)",  # 4 flagged (key form)
+                "    " + LOG_DEBUG + "f'authorization: {headers}')",  # 5 flagged (interp)
+                "    " + PRINT_OPEN + "api_key)",  # 6 flagged (bare arg)
+                "    logger." + "info('messages: %s', messages)",  # 7 flagged
+                "    " + LOG_INFO + "'password=%s', password)",  # 8 flagged
+                "    " + LOG_INFO + "'run decided', extra={'count': 2})",  # 9 ok
+                "    " + LOG_INFO + "'token length %d', 12)",  # 10 ok
+            ]
+            write(tmp, "chat.py", "\n".join(lines) + "\n")
+            result = ravis_scan.scan_path(Path(tmp))
+            pii = [f for f in result.findings if f.rule_id == "RAVIS-PII-019"]
+            self.assertEqual(sorted(f.line for f in pii), [4, 5, 6, 7, 8])
+            for f in pii:
+                self.assertEqual(f.priority, "P0")
+                self.assertEqual(f.checklist_id, "EAS-25")
+
+
+class BaselineTests(unittest.TestCase):
+    def _run(self, *args):
+        return subprocess.run(
+            [sys.executable, str(SCANNER), *args],
+            capture_output=True,
+            text=True,
+        )
+
+    def _make_project(self, root: Path):
+        write(
+            root,
+            "app.py",
+            "import logging\n"
+            "logger = logging.getLogger(__name__)\n"
+            "api_key = \"" + SECRET_OPENAI + "\"\n",
+        )
+
+    def test_save_baseline_manifest_and_filter_known_findings(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "src"
+            self._make_project(src)
+            baseline = Path(tmp) / "ravis-baseline.json"
+
+            proc = self._run(
+                str(src), "--format", "json", "--fail-on", "p0",
+                "--save-baseline", str(baseline),
+            )
+            self.assertEqual(proc.returncode, 1, proc.stderr)
+            manifest = json.loads(baseline.read_text(encoding="utf-8"))
+            self.assertEqual(manifest["schema_version"], 1)
+            self.assertEqual(manifest["tool_version"], "0.5.0")
+            self.assertIsInstance(manifest["fingerprints"], list)
+            self.assertEqual(len(manifest["fingerprints"]), 1)
+            self.assertTrue(
+                manifest["fingerprints"][0].startswith("RAVIS-SEC-001:app.py:")
+            )
+
+            proc = self._run(
+                str(src), "--format", "json", "--fail-on", "p0",
+                "--baseline", str(baseline),
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            data = json.loads(proc.stdout)
+            self.assertEqual(data["summary"]["total"], 0)
+            self.assertEqual(data["summary"]["baselined"], 1)
+            self.assertEqual(data["findings"], [])
+            self.assertNotIn("baselined_findings", data)
+
+            proc = self._run(
+                str(src), "--format", "json", "--fail-on", "p0",
+                "--baseline", str(baseline), "--show-baseline",
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            data = json.loads(proc.stdout)
+            self.assertEqual(len(data["baselined_findings"]), 1)
+            self.assertTrue(data["baselined_findings"][0]["baselined"])
+            self.assertEqual(
+                data["baselined_findings"][0]["rule_id"], "RAVIS-SEC-001"
+            )
+
+    def test_baseline_survives_line_number_shift(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "src"
+            self._make_project(src)
+            baseline = Path(tmp) / "baseline.json"
+            proc = self._run(
+                str(src), "--format", "json", "--fail-on", "none",
+                "--save-baseline", str(baseline),
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            before = json.loads(proc.stdout)["findings"][0]["fingerprint"]
+
+            app = src / "app.py"
+            text = app.read_text(encoding="utf-8")
+            app.write_text("# header 1\n# header 2\n# header 3\n" + text, encoding="utf-8")
+
+            proc = self._run(
+                str(src), "--format", "json", "--fail-on", "p0",
+                "--baseline", str(baseline),
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            data = json.loads(proc.stdout)
+            self.assertEqual(data["summary"]["baselined"], 1)
+            self.assertEqual(data["summary"]["total"], 0)
+
+            proc = self._run(
+                str(src), "--format", "json", "--fail-on", "none",
+                "--show-baseline", "--baseline", str(baseline),
+            )
+            data = json.loads(proc.stdout)
+            self.assertEqual(data["baselined_findings"][0]["fingerprint"], before)
+            self.assertEqual(data["baselined_findings"][0]["line"], 6)
+
+    def test_baseline_gates_only_new_findings(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "src"
+            self._make_project(src)
+            baseline = Path(tmp) / "baseline.json"
+            self._run(
+                str(src), "--format", "json", "--fail-on", "none",
+                "--save-baseline", str(baseline),
+            )
+            write(
+                src,
+                "shell.py",
+                "import os\nos." + "system(cmd)\n",
+            )
+            proc = self._run(
+                str(src), "--format", "json", "--fail-on", "p0",
+                "--baseline", str(baseline),
+            )
+            self.assertEqual(proc.returncode, 1, proc.stderr)
+            data = json.loads(proc.stdout)
+            self.assertEqual(data["summary"]["total"], 1)
+            self.assertEqual(data["summary"]["baselined"], 1)
+            self.assertEqual(data["findings"][0]["rule_id"], "RAVIS-EXE-004")
+            self.assertEqual(data["findings"][0]["file"], "shell.py")
+
+            # Regenerating the baseline with --baseline + --save-baseline keeps both.
+            updated = Path(tmp) / "updated.json"
+            proc = self._run(
+                str(src), "--format", "json", "--fail-on", "none",
+                "--baseline", str(baseline), "--save-baseline", str(updated),
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            manifest = json.loads(updated.read_text(encoding="utf-8"))
+            self.assertEqual(len(manifest["fingerprints"]), 2)
+
+    def test_show_baseline_across_output_formats(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "src"
+            self._make_project(src)
+            baseline = Path(tmp) / "baseline.json"
+            self._run(
+                str(src), "--format", "json", "--fail-on", "none",
+                "--save-baseline", str(baseline),
+            )
+
+            proc = self._run(
+                str(src), "--fail-on", "p0", "--baseline", str(baseline),
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertIn("baselined: 1", proc.stdout)
+            self.assertNotIn("Baselined findings", proc.stdout)
+
+            proc = self._run(
+                str(src), "--fail-on", "p0", "--baseline", str(baseline),
+                "--show-baseline",
+            )
+            self.assertIn("Baselined findings (1)", proc.stdout)
+            self.assertIn("baseline: RAVIS-SEC-001:app.py:", proc.stdout)
+
+            proc = self._run(
+                str(src), "--format", "markdown", "--fail-on", "p0",
+                "--baseline", str(baseline), "--show-baseline",
+            )
+            self.assertIn("## Baselined findings", proc.stdout)
+            self.assertIn("Baselined (known)", proc.stdout)
+
+            proc = self._run(
+                str(src), "--format", "sarif", "--fail-on", "p0",
+                "--baseline", str(baseline),
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            payload = json.loads(proc.stdout)
+            run = payload["runs"][0]
+            self.assertEqual(run["results"], [])
+            self.assertEqual(run["properties"]["baselinedTotal"], 1)
+
+            proc = self._run(
+                str(src), "--format", "sarif", "--fail-on", "p0",
+                "--baseline", str(baseline), "--show-baseline",
+            )
+            payload = json.loads(proc.stdout)
+            results = payload["runs"][0]["results"]
+            self.assertEqual(len(results), 1)
+            self.assertEqual(results[0]["ruleId"], "RAVIS-SEC-001")
+            self.assertEqual(results[0]["suppressions"][0]["kind"], "external")
+            self.assertTrue(
+                results[0]["suppressions"][0]["justification"].startswith("baseline:")
+            )
+
+    def test_bad_or_missing_baseline_returns_error_code(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "src"
+            self._make_project(src)
+            proc = self._run(str(src), "--baseline", str(Path(tmp) / "missing.json"))
+            self.assertEqual(proc.returncode, 2)
+            bad = Path(tmp) / "bad.json"
+            bad.write_text("not json", encoding="utf-8")
+            proc = self._run(str(src), "--baseline", str(bad))
+            self.assertEqual(proc.returncode, 2)
+            wrong_schema = Path(tmp) / "schema.json"
+            wrong_schema.write_text(
+                json.dumps({"schema_version": 99, "fingerprints": []}),
+                encoding="utf-8",
+            )
+            proc = self._run(str(src), "--baseline", str(wrong_schema))
+            self.assertEqual(proc.returncode, 2)
 
 
 if __name__ == "__main__":

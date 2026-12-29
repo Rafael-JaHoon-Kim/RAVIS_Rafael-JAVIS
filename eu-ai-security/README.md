@@ -1,8 +1,9 @@
 # eu-ai-security — EU AI Act & Agentic AI Security
 
-**Mon · Wed · Fri track** — a practical checklist and, from v0.2, an open-source CLI scanner
-for teams building or deploying AI systems and AI agents (v0.3 adds SARIF 2.1.0 output;
-v0.4 adds ignore/baseline suppression and four new agentic security rules — 16 rules).
+**Mon · Wed · Fri track** — a practical checklist and open-source CLI scanner for teams
+building or deploying AI systems and AI agents (v0.3 adds SARIF 2.1.0 output; v0.4 adds
+ignore suppression and four agentic security rules; v0.5 adds baseline regression gating
+and three new rules — 19 rules total).
 
 > This track is **general information**, not legal advice. Always verify against the official
 > regulation text and the current EU AI Act implementation timeline.
@@ -12,7 +13,7 @@ v0.4 adds ignore/baseline suppression and four new agentic security rules — 16
 | File | Version | What it is |
 | --- | --- | --- |
 | [`checklist-v0.1.md`](checklist-v0.1.md) | v0.1 (2026 edition) | EU AI Act & Agentic AI Security Checklist — 52 items across 6 sections, each with a check question, references, and a P0/P1/P2 priority. |
-| [`scanner/`](scanner/README.md) | v0.4.0 | `ravis_scan.py` — zero-dependency Python 3 static CLI scanner (16 heuristic rules mapped to checklist IDs, text/JSON/Markdown/SARIF 2.1.0, `--fail-on` for CI, `.ravisignore` + inline `# ravis-ignore: <RULE_ID>` suppression, `--show-ignored`) + 29 unit tests + GitHub Actions copy-paste example. |
+| [`scanner/`](scanner/README.md) | v0.5.0 | `ravis_scan.py` — zero-dependency Python 3 static CLI scanner (19 heuristic rules mapped to checklist IDs, text/JSON/Markdown/SARIF 2.1.0, `--fail-on` for CI, `.ravisignore` + inline `# ravis-ignore: <RULE_ID>` suppression, `--show-ignored`, `--save-baseline` / `--baseline` / `--show-baseline` regression gating) + 38 unit tests + GitHub Actions copy-paste example. |
 
 Quick start for the scanner:
 
@@ -24,6 +25,10 @@ python3 eu-ai-security/scanner/ravis_scan.py . --format sarif --output ravis-res
 
 # Review findings suppressed by .ravisignore or inline `# ravis-ignore: <RULE_ID>` comments
 python3 eu-ai-security/scanner/ravis_scan.py . --show-ignored
+
+# Baseline regression gating: record known findings, fail CI only on new ones
+python3 eu-ai-security/scanner/ravis_scan.py . --save-baseline ravis-baseline.json --fail-on none
+python3 eu-ai-security/scanner/ravis_scan.py . --baseline ravis-baseline.json --fail-on p0
 ```
 
 ## Who it is for
@@ -87,15 +92,21 @@ Sources: [EU AI Act Service Desk — Implementation timeline](https://ai-act-ser
 - **v0.3** — CI integration (shipped, 2026-12-25): `--format sarif` (SARIF 2.1.0 for GitHub
   Code Scanning), `--output FILE`, and a copy-paste workflow example with `upload-sarif` in
   `scanner/examples/github-action-example.yml`.
-- **v0.4** — Ignore/baseline support and new agentic security rules (shipped, 2026-12-28):
+- **v0.4** — Ignore suppression and new agentic security rules (shipped, 2026-12-28):
   `.ravisignore` (path globs with `!` negation, `rule:` repo-wide suppression), inline
   `# ravis-ignore: <RULE_ID>` comments, `--show-ignored` across text/JSON/Markdown/SARIF,
   suppressed-count summary, and four new rules (16 total): insecure deserialization
   (`RAVIS-EXE-013`), TLS verification disabled (`RAVIS-NET-014`), mutable remote
   model/prompt fetch or plain HTTP (`RAVIS-SUP-015`), and remote code loading
   (`RAVIS-SUP-016`). 29 unit tests.
-- **v0.5 (planned)** — pull-request annotations, broader rule coverage, and a Markdown
-  system-manifest input.
+- **v0.5** — Baseline regression gating and three new rules (shipped, 2026-12-30):
+  deterministic content fingerprints, `--save-baseline FILE` (JSON manifest with
+  `schema_version`, `tool_version`, `fingerprints`), `--baseline FILE` (suppresses known
+  findings so CI gates only on new ones), `--show-baseline` audit output across
+  text/JSON/Markdown/SARIF; new rules (19 total): wildcard MCP/tool server binding or
+  wildcard CORS + credentials (`RAVIS-MCP-017`, P1), dynamic shell helper or wildcard
+  tool approval in agent config (`RAVIS-AGT-018`, P0), and raw prompt/credential/PII log
+  payload (`RAVIS-PII-019`, P0). 38 unit tests.
 
 ## Contributing
 
@@ -116,14 +127,22 @@ Top 10(LLM 2026 · Agentic 2026)** 같은 공개 표준을 실무자가 바로 �
   12개 휴리스틱 규칙을 체크리스트 ID(EAS-xx)에 매핑해 text/JSON/Markdown으로 보고.
 - **v0.3 (2026-12-25)**: `--format sarif`(SARIF 2.1.0, GitHub Code Scanning 연동)·`--output`
   옵션, 복붙용 `scanner/examples/github-action-example.yml`, 테스트 22개.
-- **v0.4 (2026-12-28)**: 억제(ignore)·베이스라인 지원과 에이전트 보안 규칙 4개 추가(총 16개).
+- **v0.4 (2026-12-28)**: 억제(ignore) 지원과 에이전트 보안 규칙 4개 추가(총 16개).
   - `.ravisignore`(경로 글롭 + `!` 재포함 + `rule:RAVIS-XXX-NNN` 규칙 단위 억제) 및 인라인
     `# ravis-ignore: <RULE_ID>` 주석.
   - `--show-ignored`로 억제된 항목까지 text/JSON/Markdown/SARIF에 표시, 요약에 `suppressed`
     건수 항상 표시.
   - 신규 규칙: 안전하지 않은 역직렬화(`EXE-013`), TLS 검증 비활성화(`NET-014`), 가변 원격
     참조·평문 HTTP(`SUP-015`), 원격 코드 로딩(`SUP-016`). 테스트 29개.
+- **v0.5 (2026-12-30)**: 베이스라인 회귀 게이팅과 규칙 3개 추가(총 19개).
+  - 결정적 지문(규칙 ID + 정규화 경로 + 줄 내용 해시 — 줄 번호 이동에 견딤),
+    `--save-baseline FILE`(JSON 매니페스트: `schema_version`·`tool_version`·`fingerprints`),
+    `--baseline FILE`(기존 발견 억제 — 새 발견만 `--fail-on`에 반영), `--show-baseline` 감사
+    출력. 요약에 `baselined` 건수 항상 표시.
+  - 신규 규칙: MCP·도구 서버 와일드카드 바인딩·CORS(`MCP-017`, P1), 동적 셸 헬퍼·에이전트
+    설정 와일드카드 승인(`AGT-018`, P0), 민감 프롬프트·자격증명 로그 기록(`PII-019`, P0).
+    테스트 38개.
 - **사용법**: AI 시스템(또는 에이전트) 1개당 체크리스트 1장. P0부터 확인하고, 변경 시 재점검.
 - **로드맵**: v0.1 체크리스트 → v0.2 정적 CLI 스캐너 → v0.3 SARIF·GitHub Actions 예시 → v0.4
-  억제·신규 규칙(공개) → v0.5 PR 어노테이션·규칙 확장(계획).
+  억제·규칙 확장 → v0.5 베이스라인 게이팅·규칙 3개(공개) → v0.6 PR 어노테이션·규칙 확장(계획).
 - **주의**: 일반 정보이며 법률 조언이 아닙니다. 공식 원문과 최신 시행 일정을 확인하세요.
