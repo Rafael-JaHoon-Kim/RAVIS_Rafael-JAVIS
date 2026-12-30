@@ -11,11 +11,13 @@ chat model or agent, in English and Korean.
 | 01 | [From Loop to Spiral — Daily Review](01-from-loop-to-spiral-review.md) | Turning a repetitive day into one concrete upward change | 10–15 min | Published (v0.1) |
 | 02 | [Epistemic Hygiene & Blind-Spot Mirror Protocol](02-epistemic-hygiene-protocol.md) | Labeling fact / inference / hypothesis / interpretation / speculation and making the AI challenge you instead of flatter you | 5–15 min | Published (v0.1) |
 | 03 | [Agent Delegation & Human Review Gate Playbook](03-agent-delegation-and-review-gate.md) | Briefing an AI agent so it knows its limits, then gating and auditing what it did | 10–20 min | Published (v0.1) |
-| 04 | Decision pre-mortem with an AI mirror | Stress-testing a decision before committing | — | Planned |
-| 05 | Book × Life insight extractor | Turning one book into one question and one action | — | Planned |
+| 04 | [AI Data Minimization & 3-Gate Pre-Flight Review Playbook](04-ai-data-minimization-and-3-gate-review.md) | Keeping personal data out of a model call unless the task needs it — data scope, human review, audit trail | 10–15 min | Published (v0.1) |
+| 05 | Decision pre-mortem with an AI mirror | Stress-testing a decision before committing | — | Planned |
+| 06 | Book × Life insight extractor | Turning one book into one question and one action | — | Planned |
 
 *"Planned" items are ideas for upcoming Tue/Thu releases — they may change. The earlier
-"Agent permission review" idea is now folded into playbook 03 (Pre-Action Gate).*
+"Agent permission review" idea is now folded into playbook 03 (Pre-Action Gate), and
+playbook 04 is its data-minimisation companion.*
 
 ## What counts as a playbook here
 
@@ -62,6 +64,9 @@ Each playbook is a single Markdown file with the same anatomy:
 - **03편** — *Agent Delegation & Human Review Gate Playbook*: AI 에이전트에게 일을 맡기기 전
   위임 브리프(Tier 0 사람 전담 · Tier 1 초안+게이트 · Tier 2 가드레일 안 자율)와 사전 게이트·
   사후 감사 체크리스트(영문·한국어 복붙 가능).
+- **04편** — *AI Data Minimization & 3-Gate Pre-Flight Review Playbook*: 모델 호출 전에 필요한
+  필드만 남기고 사람이 정확한 페이로드를 승인하며 감사 기록을 남기는 **Gate 1 데이터 범위 ·
+  Gate 2 사람 검토 · Gate 3 감사 추적** 사전 검토 프롬프트(영문·한국어 복붙 가능).
 - **사용법**: `{{...}}` 자리표시자를 모두 채워 모델에 붙여넣고, 결과는 판단 재료로만 삼가
   최종 결정은 직접 합니다.
 - **기여 규칙**: 파일 하나에 플레이북 하나, 개인정보·고객정보·회사 기밀 금지, 예시는 가상의
