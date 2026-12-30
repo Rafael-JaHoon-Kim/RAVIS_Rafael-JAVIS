@@ -14,6 +14,7 @@ and three new rules — 19 rules total).
 | --- | --- | --- |
 | [`checklist-v0.1.md`](checklist-v0.1.md) | v0.1 (2026 edition) | EU AI Act & Agentic AI Security Checklist — 52 items across 6 sections, each with a check question, references, and a P0/P1/P2 priority. |
 | [`scanner/`](scanner/README.md) | v0.5.0 | `ravis_scan.py` — zero-dependency Python 3 static CLI scanner (19 heuristic rules mapped to checklist IDs, text/JSON/Markdown/SARIF 2.1.0, `--fail-on` for CI, `.ravisignore` + inline `# ravis-ignore: <RULE_ID>` suppression, `--show-ignored`, `--save-baseline` / `--baseline` / `--show-baseline` regression gating) + 38 unit tests + GitHub Actions copy-paste example. |
+| [`examples/benchmark-01-mcp-and-agent/`](examples/benchmark-01-mcp-and-agent/README.md) | benchmark 01 (v0.5 rules) | Worked `ravis-scan` benchmark: an intentionally vulnerable agent sample (`RAVIS-MCP-017`, `RAVIS-AGT-018`, `RAVIS-PII-019`) beside its hardened twin that scans clean, with per-rule **Why it matters** / **What changed** notes and the real scan output. |
 
 Quick start for the scanner:
 
@@ -106,7 +107,9 @@ Sources: [EU AI Act Service Desk — Implementation timeline](https://ai-act-ser
   text/JSON/Markdown/SARIF; new rules (19 total): wildcard MCP/tool server binding or
   wildcard CORS + credentials (`RAVIS-MCP-017`, P1), dynamic shell helper or wildcard
   tool approval in agent config (`RAVIS-AGT-018`, P0), and raw prompt/credential/PII log
-  payload (`RAVIS-PII-019`, P0). 38 unit tests.
+  payload (`RAVIS-PII-019`, P0). 38 unit tests. Worked benchmark:
+  [`examples/benchmark-01-mcp-and-agent/`](examples/benchmark-01-mcp-and-agent/README.md)
+  — a vulnerable agent sample and its hardened twin.
 
 ## Contributing
 

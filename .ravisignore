@@ -1,0 +1,11 @@
+# RAVIS repository self-scan ignore list.
+#
+# benchmark-01 keeps an intentionally vulnerable sample as a teaching fixture
+# (bad_agent_sample.py). It is meant to be scanned as its own root:
+#
+#   python3 eu-ai-security/scanner/ravis_scan.py \
+#       eu-ai-security/examples/benchmark-01-mcp-and-agent
+#
+# Only this one file is suppressed here so that the repository-level self-scan
+# (python3 eu-ai-security/scanner/ravis_scan.py .) stays clean.
+eu-ai-security/examples/benchmark-01-mcp-and-agent/bad_agent_sample.py

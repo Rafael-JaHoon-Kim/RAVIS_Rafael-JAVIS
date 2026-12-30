@@ -55,12 +55,14 @@ RAVIS_Rafael-JAVIS/
 ├── eu-ai-security/                    ← Mon · Wed · Fri
 │   ├── README.md
 │   ├── checklist-v0.1.md              ← EU AI Act + OWASP checklist (v0.1)
-│   └── scanner/                       ← zero-dep static CLI scanner (v0.5)
-│       ├── README.md                  ← quick start, 19 rules, ignore/baseline, SARIF
-│       ├── ravis_scan.py              ← ravis-scan CLI (stdlib only)
-│       ├── test_ravis_scan.py         ← unittest suite (38 tests)
-│       └── examples/
-│           └── github-action-example.yml  ← copy-paste workflow with SARIF upload
+│   ├── scanner/                       ← zero-dep static CLI scanner (v0.5)
+│   │   ├── README.md                  ← quick start, 19 rules, ignore/baseline, SARIF
+│   │   ├── ravis_scan.py              ← ravis-scan CLI (stdlib only)
+│   │   ├── test_ravis_scan.py         ← unittest suite (38 tests)
+│   │   └── examples/
+│   │       └── github-action-example.yml  ← copy-paste workflow with SARIF upload
+│   └── examples/                      ← worked benchmarks for the scanner
+│       └── benchmark-01-mcp-and-agent/  ← vulnerable vs hardened agent sample + walkthrough
 ├── playbooks/                         ← Tue · Thu
 │   ├── README.md                      ← index & contribution rules
 │   ├── 01-from-loop-to-spiral-review.md
@@ -106,7 +108,10 @@ RAVIS_Rafael-JAVIS/
     credentials (`RAVIS-MCP-017`, P1), dynamic shell helper or wildcard tool approval in
     agent config (`RAVIS-AGT-018`, P0), and raw prompt/credential log payload
     (`RAVIS-PII-019`, P0).
-  - 38 unit tests; the repository self-scan stays clean.
+  - 38 unit tests; the repository self-scan stays clean (0 active findings — the
+    benchmark's intentionally vulnerable sample is excluded by the root `.ravisignore`).
+  - Worked benchmark: [`eu-ai-security/examples/benchmark-01-mcp-and-agent/`](eu-ai-security/examples/benchmark-01-mcp-and-agent/README.md)
+    — a vulnerable agent sample beside its hardened twin, with the real scan output.
 - **v0.6 (planned)**
   - Pull-request annotations, broader rule coverage, and a Markdown system-manifest input.
 
@@ -116,6 +121,8 @@ RAVIS_Rafael-JAVIS/
    [`eu-ai-security/checklist-v0.1.md`](eu-ai-security/checklist-v0.1.md). They take minutes
    to answer and are the ones you should not ship without. Then run the static scanner:
    `python3 eu-ai-security/scanner/ravis_scan.py .` ([scanner README](eu-ai-security/scanner/README.md)).
+   New here? Start from the worked example — a vulnerable agent sample beside its
+   hardened twin: [`eu-ai-security/examples/benchmark-01-mcp-and-agent/`](eu-ai-security/examples/benchmark-01-mcp-and-agent/README.md).
 2. **Want a repeatable thinking routine?** Copy a prompt from [`playbooks/`](playbooks/).
 3. **Looking for a calm read?** Browse [`insights/`](insights/).
 4. **Found a gap or a mistake?** Open an issue or send a pull request. Corrections are
