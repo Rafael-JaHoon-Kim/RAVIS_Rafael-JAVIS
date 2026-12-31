@@ -3,7 +3,8 @@
 **Mon · Wed · Fri track** — a practical checklist and open-source CLI scanner for teams
 building or deploying AI systems and AI agents (v0.3 adds SARIF 2.1.0 output; v0.4 adds
 ignore suppression and four agentic security rules; v0.5 adds baseline regression gating
-and three new rules — 19 rules total).
+and three new rules; v0.6 adds an EU AI Act article summary and three new rules —
+22 rules total).
 
 > This track is **general information**, not legal advice. Always verify against the official
 > regulation text and the current EU AI Act implementation timeline.
@@ -13,7 +14,7 @@ and three new rules — 19 rules total).
 | File | Version | What it is |
 | --- | --- | --- |
 | [`checklist-v0.1.md`](checklist-v0.1.md) | v0.1 (2026 edition) | EU AI Act & Agentic AI Security Checklist — 52 items across 6 sections, each with a check question, references, and a P0/P1/P2 priority. |
-| [`scanner/`](scanner/README.md) | v0.5.0 | `ravis_scan.py` — zero-dependency Python 3 static CLI scanner (19 heuristic rules mapped to checklist IDs, text/JSON/Markdown/SARIF 2.1.0, `--fail-on` for CI, `.ravisignore` + inline `# ravis-ignore: <RULE_ID>` suppression, `--show-ignored`, `--save-baseline` / `--baseline` / `--show-baseline` regression gating) + 38 unit tests + GitHub Actions copy-paste example. |
+| [`scanner/`](scanner/README.md) | v0.6.0 | `ravis_scan.py` — zero-dependency Python 3 static CLI scanner (22 heuristic rules mapped to checklist IDs, text/JSON/Markdown/SARIF 2.1.0, `--fail-on` for CI, `.ravisignore` + inline `# ravis-ignore: <RULE_ID>` suppression, `--show-ignored`, `--save-baseline` / `--baseline` / `--show-baseline` regression gating, `--article-summary` EU AI Act article × priority roll-up) + 46 unit tests + GitHub Actions copy-paste example. |
 | [`examples/benchmark-01-mcp-and-agent/`](examples/benchmark-01-mcp-and-agent/README.md) | benchmark 01 (v0.5 rules) | Worked `ravis-scan` benchmark: an intentionally vulnerable agent sample (`RAVIS-MCP-017`, `RAVIS-AGT-018`, `RAVIS-PII-019`) beside its hardened twin that scans clean, with per-rule **Why it matters** / **What changed** notes and the real scan output. |
 
 Quick start for the scanner:
@@ -30,6 +31,9 @@ python3 eu-ai-security/scanner/ravis_scan.py . --show-ignored
 # Baseline regression gating: record known findings, fail CI only on new ones
 python3 eu-ai-security/scanner/ravis_scan.py . --save-baseline ravis-baseline.json --fail-on none
 python3 eu-ai-security/scanner/ravis_scan.py . --baseline ravis-baseline.json --fail-on p0
+
+# EU AI Act article x priority roll-up (audit readiness view)
+python3 eu-ai-security/scanner/ravis_scan.py . --article-summary
 ```
 
 ## Who it is for
@@ -110,6 +114,14 @@ Sources: [EU AI Act Service Desk — Implementation timeline](https://ai-act-ser
   payload (`RAVIS-PII-019`, P0). 38 unit tests. Worked benchmark:
   [`examples/benchmark-01-mcp-and-agent/`](examples/benchmark-01-mcp-and-agent/README.md)
   — a vulnerable agent sample and its hardened twin.
+- **v0.6** — EU AI Act article summary and three new rules (shipped, 2027-01-01):
+  `--article-summary` (or `--format article-summary`) aggregates the active findings by
+  EU AI Act article (`Art. 12`, `Art. 14`, `Art. 19`, `Art. 50`, …) × priority
+  (`P0`/`P1`/`P2`) with a per-article table and a priority breakdown; new rules (22
+  total): AI-generated content published without disclosure/provenance
+  (`RAVIS-TRN-020`, P1, `EAS-47`, Art. 50), audit logging disabled or discarded
+  (`RAVIS-LOG-021`, P1, `EAS-37`, Art. 12 / Art. 19), and human-oversight bypass flags
+  (`RAVIS-OVR-022`, P0, `EAS-11`, Art. 14). 46 unit tests.
 
 ## Contributing
 
@@ -145,7 +157,15 @@ Top 10(LLM 2026 · Agentic 2026)** 같은 공개 표준을 실무자가 바로 �
   - 신규 규칙: MCP·도구 서버 와일드카드 바인딩·CORS(`MCP-017`, P1), 동적 셸 헬퍼·에이전트
     설정 와일드카드 승인(`AGT-018`, P0), 민감 프롬프트·자격증명 로그 기록(`PII-019`, P0).
     테스트 38개.
+- **v0.6 (2027-01-01)**: EU AI Act 조항별 요약 `--article-summary`와 규칙 3개 추가(총 22개).
+  - `--article-summary`(=`--format article-summary`): 현재 활성 발견을 EU AI Act 조항별
+    (`Art. 12`, `Art. 14`, `Art. 19`, `Art. 50` …) × 우선순위(`P0/P1/P2`)로 집계한 감사 준비도
+    표를 출력. 기존 text/json/markdown/sarif 출력·베이스라인·`.ravisignore` 동작은 그대로.
+  - 신규 규칙: AI 생성 콘텐츠 고지·출처 누락(`TRN-020`, P1, `EAS-47`, Art. 50), 감사 로그
+    비활성화·즉시 폐기(`LOG-021`, P1, `EAS-37`, Art. 12/19), 인간 감독 우회 플래그
+    (`OVR-022`, P0, `EAS-11`, Art. 14). 테스트 46개.
 - **사용법**: AI 시스템(또는 에이전트) 1개당 체크리스트 1장. P0부터 확인하고, 변경 시 재점검.
 - **로드맵**: v0.1 체크리스트 → v0.2 정적 CLI 스캐너 → v0.3 SARIF·GitHub Actions 예시 → v0.4
-  억제·규칙 확장 → v0.5 베이스라인 게이팅·규칙 3개(공개) → v0.6 PR 어노테이션·규칙 확장(계획).
+  억제·규칙 확장 → v0.5 베이스라인 게이팅·규칙 3개 → v0.6 조항별 요약·규칙 3개(공개) →
+  v0.7 PR 어노테이션·규칙 확장(계획).
 - **주의**: 일반 정보이며 법률 조언이 아닙니다. 공식 원문과 최신 시행 일정을 확인하세요.

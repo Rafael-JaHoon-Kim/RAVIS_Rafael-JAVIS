@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""RAVIS Scan v0.5 — zero-dependency heuristic static scanner.
+"""RAVIS Scan v0.6 — zero-dependency heuristic static scanner.
 
 Maps a small set of static checks on a repository to the RAVIS
 EU AI Act & Agentic AI Security Checklist (checklist-v0.1.md, 52 items).
 
 Usage:
-    python3 ravis_scan.py <target_dir> [--format text|json|markdown|sarif]
+    python3 ravis_scan.py <target_dir> [--format text|json|markdown|sarif|article-summary]
                           [--output FILE] [--fail-on p0|p1|none]
                           [--show-ignored] [--show-baseline]
                           [--baseline FILE] [--save-baseline FILE]
-                          [--list-rules]
+                          [--article-summary] [--list-rules]
 
 Suppression: add path globs or `rule:RAVIS-...` lines to `.ravisignore` at the scan
 root, or put an inline comment such as `# ravis-ignore: RAVIS-EXE-004` on the flagged
@@ -37,7 +37,7 @@ from typing import Iterable, Iterator
 from urllib.parse import urlsplit
 
 TOOL_NAME = "ravis-scan"
-TOOL_VERSION = "0.5.0"
+TOOL_VERSION = "0.6.0"
 BASELINE_SCHEMA_VERSION = 1
 
 # SARIF 2.1.0 static properties (v0.3.0).
@@ -98,6 +98,14 @@ CHECKLIST_ITEMS: dict[str, dict[str, str]] = {
     "EAS-46": {
         "section": "6. Disclosure & Transparency",
         "question": "Do users know they are interacting with an AI system?",
+    },
+    "EAS-37": {
+        "section": "5. Audit Logging & Data Privacy",
+        "question": "Are log retention, access, encryption, and clock sync defined?",
+    },
+    "EAS-47": {
+        "section": "6. Disclosure & Transparency",
+        "question": "Is synthetic output marked in a machine-readable, detectable way?",
     },
     "EAS-52": {
         "section": "6. Disclosure & Transparency",
@@ -442,6 +450,59 @@ RULES: tuple[Rule, ...] = (
             "Never log raw prompts, message payloads, credentials, or session tokens. "
             "Log redacted metadata (lengths, hashes, correlation IDs) and keep secrets "
             "out of prompts, repos, and logs (EAS-25, EAS-38)."
+        ),
+        kind="pattern",
+    ),
+    Rule(
+        id="RAVIS-TRN-020",
+        title="AI-generated content published without disclosure or provenance marker",
+        priority="P1",
+        checklist_id="EAS-47",
+        refs=(
+            "EU AI Act Art. 50(2), 50(4), 50(7)",
+            "C2PA Content Credentials / watermarking",
+        ),
+        remediation=(
+            "Mark AI-generated or manipulated content in a machine-readable, detectable "
+            "way (for example C2PA / Content Credentials or a watermark), attach an "
+            "AI-generated disclosure when the content is published, and never disable "
+            "or strip the provenance fields (EAS-47, Art. 50(2))."
+        ),
+        kind="pattern",
+    ),
+    Rule(
+        id="RAVIS-LOG-021",
+        title="Audit logging disabled or discarded immediately",
+        priority="P1",
+        checklist_id="EAS-37",
+        refs=(
+            "EU AI Act Art. 12, Art. 19",
+            "OWASP ASI08 Cascading Failures",
+            "ISO/IEC 27001 A.8.15",
+        ),
+        remediation=(
+            "Keep automatic event recording on: remove audit-log disabling flags, "
+            "global logging suppression, zero-day log retention, and logging to a "
+            "discard sink (/dev/null). Retain tamper-evident logs for the required "
+            "period (at least 6 months for high-risk deployers) (EAS-36, EAS-37; "
+            "Art. 12, Art. 19)."
+        ),
+        kind="pattern",
+    ),
+    Rule(
+        id="RAVIS-OVR-022",
+        title="Human-oversight (human-in-the-loop) bypass flag",
+        priority="P0",
+        checklist_id="EAS-11",
+        refs=(
+            "EU AI Act Art. 14",
+            "OWASP LLM03 Excessive Agency",
+            "OWASP ASI02 Tool Misuse",
+        ),
+        remediation=(
+            "Remove the human-oversight bypass flag and restore an explicit human "
+            "approval/review step before high-impact, irreversible, or external-effect "
+            "actions (EAS-11, EAS-20; Art. 14(4)(d))."
         ),
         kind="pattern",
     ),
@@ -828,6 +889,144 @@ SENSITIVE_LOG_INTERP_RE = re.compile(
 )
 SENSITIVE_LOG_ARG_RE = re.compile(
     rf"(?i)[,(]\s*(?:[A-Za-z_][\w]*\.)*(?:{SENSITIVE_LOG_TOKENS})\b"
+)
+
+# ---------------------------------------------------------------------------
+# Detection patterns added in v0.6.0 (transparency, audit logging, oversight)
+# ---------------------------------------------------------------------------
+
+# RAVIS-TRN-020 — AI-generated content published without disclosure/provenance.
+# Only media-generation calls (image/audio/video synthesis) count as the generation
+# signal, which keeps the rule conservative; text chat calls are left out on purpose.
+AI_GENERATION_CALL_RE = re.compile(
+    r"""(?ix)
+    \.(?:images?\.(?:generate|create|edit)|image\.generate|speech\.create|
+    text_to_(?:image|speech|video)|generate_(?:image|audio|video|speech)|
+    create_(?:image|audio|video))\s*\(
+    """
+)
+# External publishing / sending endpoint.
+EXTERNAL_PUBLISH_CALL_RE = re.compile(
+    r"""(?ix)
+    \.(?:post|upload|upload_media|upload_video|upload_image|publish|publish_video|
+    publish_post|create_tweet|tweet|send_message|send_email|send_photo|send_video|
+    send_document|share|broadcast)\s*\(
+    """
+)
+# Any disclosure / provenance / watermark signal anywhere in the same file.
+PROVENANCE_SIGNAL_RE = re.compile(
+    r"""(?ix)
+    \b(?:ai[_ -]?generated|ai[_ -]?disclosure|ai[_ -]?label|ai[_ -]?notice|
+    ai[_ -]?marking|disclosure[_ -]?note|provenance|c2pa|content[_ -]?credentials?|
+    watermark\w*|synthetic[_ -]?content|generated[_ -]?by[_ -]?ai|labeled[_ -]?ai)\b
+    |AI\s*생성|AI\s*고지|워터마크|출처\s*표시
+    """
+)
+# Explicitly switching the provenance marker off, or stripping it.
+PROVENANCE_DISABLED_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    (
+        "provenance-flag-false",
+        re.compile(
+            r"""(?ix)
+            \b(?:add[_ -]?watermark|watermark|watermarking|c2pa|content[_ -]?credentials?|
+            provenance|ai[_ -]?disclosure|ai[_ -]?label|ai[_ -]?notice|
+            synthetic[_ -]?content[_ -]?mark\w*)\b["']?\s*[:=]\s*false\b
+            """
+        ),
+    ),
+    (
+        "strip-provenance-true",
+        re.compile(
+            r"""(?ix)
+            \b(?:strip|remove|disable|drop|omit)[_ -]?(?:watermark\w*|c2pa|
+            content[_ -]?credentials?|provenance|ai[_ -]?disclosure|ai[_ -]?label|
+            ai[_ -]?notice)\b["']?\s*[:=]\s*true\b
+            """
+        ),
+    ),
+)
+
+# RAVIS-LOG-021 — audit logging disabled or discarded immediately.
+AUDIT_LOG_DISABLED_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    (
+        "audit-logging-off",
+        re.compile(
+            r"""(?ix)
+            \b(?:audit[_]?log(?:ging)?|audit[_]?trail|enable[_]?audit[_]?log(?:ging)?|
+            audit[_]?enabled|logging[_]?enabled|activity[_]?log(?:ging)?)
+            \b["']?\s*[:=]\s*["']?(?:false|0|off|none|disabled)["']?(?![A-Za-z_])
+            """
+        ),
+    ),
+    (
+        "audit-logging-disable-flag",
+        re.compile(
+            r"""(?ix)
+            \b(?:disable|no|skip|suppress|silence|mute)[_]?(?:audit|logging|log)
+            (?:[_]?(?:log|logs|logging|trail))?
+            \b["']?\s*[:=]\s*["']?(?:true|1|yes|on)\b
+            """
+        ),
+    ),
+    (
+        "logger-object-disabled",
+        re.compile(r"(?i)\b(?:logger|audit[_]?logger|handler)\.disabled\s*[:=]\s*true\b"),
+    ),
+    ("python-logging-disable-call", re.compile(r"\blogging\.disable\s*\(")),
+    (
+        "log-retention-zero",
+        re.compile(
+            r"""(?ix)
+            \b(?:(?:log|audit|trail|event)[_-]?retention[_a-z]*|
+            retention[_]?(?:days|hours|ttl|period))
+            \b["']?\s*[:=]\s*["']?0\b
+            """
+        ),
+    ),
+    (
+        "logging-to-discard-sink",
+        re.compile(
+            r"(?i)\b(?:log|audit|logging|logger|handler)\w*[^\n]{0,80}(?:[/]dev[/]null|devnul[l])"
+        ),
+    ),
+)
+
+# RAVIS-OVR-022 — human-oversight (human-in-the-loop) bypass flags.
+OVERSIGHT_BYPASS_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    (
+        "skip-human-review-flag",
+        re.compile(
+            r"""(?ix)
+            \b(?:skip|bypass|disable|ignore|omit)[_]?(?:human|manual|hitl)?[_]?
+            (?:approval|review|oversight|confirmation|gate)
+            (?:[_]?(?:gate|check|step|flag|required))?
+            \b["']?\s*[:=]\s*["']?(?:true|1|yes|on)\b
+            """
+        ),
+    ),
+    (
+        "human-oversight-disabled",
+        re.compile(
+            r"""(?ix)
+            \b(?:require[_]?human(?:[_]?(?:approval|review|oversight|in[_]?the[_]?loop))?|
+            human[_]?in[_]?the[_]?loop|human[_]?in[_]?loop|require[_]?hitl|
+            hitl[_]?(?:enabled|required)|manual[_]?review[_]?required|
+            human[_]?(?:approval|oversight|review|confirmation)(?:[_]?required)?)
+            \b["']?\s*[:=]\s*(?:false|0|["'](?:false|off|none|disabled)["'])
+            """
+        ),
+    ),
+    (
+        "destructive-auto-confirm",
+        re.compile(
+            r"""(?ix)
+            \b(?:auto[_]?(?:confirm|approve|execute|proceed)[_]?
+            (?:destructive|irreversible|dangerous)|
+            allow[_]?(?:destructive|irreversible)[_]?without[_]?confirmation)
+            \b["']?\s*[:=]\s*["']?(?:true|1)\b
+            """
+        ),
+    ),
 )
 
 
@@ -1581,6 +1780,9 @@ def scan_path(target: Path) -> ScanResult:
     mcp_rule = RULE_BY_ID["RAVIS-MCP-017"]
     agent_helper_rule = RULE_BY_ID["RAVIS-AGT-018"]
     log_leak_rule = RULE_BY_ID["RAVIS-PII-019"]
+    trn_rule = RULE_BY_ID["RAVIS-TRN-020"]
+    log_disable_rule = RULE_BY_ID["RAVIS-LOG-021"]
+    ovr_rule = RULE_BY_ID["RAVIS-OVR-022"]
 
     for rel in sorted(texts, key=lambda p: p.as_posix()):
         text = texts[rel]
@@ -1899,6 +2101,78 @@ def scan_path(target: Path) -> ScanResult:
                     message=(
                         "Log/print call writes a prompt, message payload, credential, "
                         "or PII field directly to logs."
+                    ),
+                )
+            )
+
+        # RAVIS-TRN-020: AI-content provenance marker explicitly disabled or stripped.
+        for label, pattern in PROVENANCE_DISABLED_PATTERNS:
+            for m in match_lines(pattern, text):
+                ln = line_number(text, m.start())
+                add(
+                    make_finding(
+                        trn_rule,
+                        file=rel_posix,
+                        line=ln,
+                        evidence=line_snippet(text, ln),
+                        message=(
+                            "AI-content disclosure/provenance marker switched off "
+                            f"({label}) detected."
+                        ),
+                    )
+                )
+
+        # RAVIS-LOG-021: audit logging disabled or discarded immediately.
+        for label, pattern in AUDIT_LOG_DISABLED_PATTERNS:
+            for m in match_lines(pattern, text):
+                ln = line_number(text, m.start())
+                add(
+                    make_finding(
+                        log_disable_rule,
+                        file=rel_posix,
+                        line=ln,
+                        evidence=line_snippet(text, ln),
+                        message=(
+                            f"Audit logging disabled or discarded ({label}) detected."
+                        ),
+                    )
+                )
+
+        # RAVIS-OVR-022: human-oversight (human-in-the-loop) bypass flags.
+        for label, pattern in OVERSIGHT_BYPASS_PATTERNS:
+            for m in match_lines(pattern, text):
+                ln = line_number(text, m.start())
+                add(
+                    make_finding(
+                        ovr_rule,
+                        file=rel_posix,
+                        line=ln,
+                        evidence=line_snippet(text, ln),
+                        message=f"Human-oversight bypass flag ({label}) detected.",
+                    )
+                )
+
+    # ---- RAVIS-TRN-020: media-generation pipeline with no provenance signal ----
+    for rel in sorted(texts, key=lambda p: p.as_posix()):
+        if not is_code_file(rel):
+            continue
+        text = texts[rel]
+        if not AI_GENERATION_CALL_RE.search(text):
+            continue
+        if PROVENANCE_SIGNAL_RE.search(text):
+            continue
+        rel_posix = rel.as_posix()
+        for m in match_lines(EXTERNAL_PUBLISH_CALL_RE, text):
+            ln = line_number(text, m.start())
+            add(
+                make_finding(
+                    trn_rule,
+                    file=rel_posix,
+                    line=ln,
+                    evidence=line_snippet(text, ln),
+                    message=(
+                        "AI generation pipeline publishes externally with no AI "
+                        "disclosure, watermark, provenance, or C2PA signal in the file."
                     ),
                 )
             )
@@ -2492,6 +2766,154 @@ def render_sarif(
     return json.dumps(sarif, indent=2, ensure_ascii=False) + "\n"
 
 
+# ---------------------------------------------------------------------------
+# EU AI Act article summary (v0.6.0)
+# ---------------------------------------------------------------------------
+
+EU_ACT_REF_PREFIX = "EU AI Act"
+EU_ARTICLE_TOKEN_RE = re.compile(r"\bArt\.\s*(\d+)")
+
+
+def eu_ai_act_articles(refs: Iterable[str]) -> list[int]:
+    """Extract base EU AI Act article numbers from a finding's reference strings.
+
+    Handles ``Art. 14, 15`` (continuation), ``Art. 12, Art. 26(6)`` (repeated
+    keyword), ``Art. 50(2)`` (paragraph suffix) and ``Art. 11 + Annex IV`` (trailing
+    annex, ignored).
+    """
+    articles: set[int] = set()
+    for ref in refs:
+        if EU_ACT_REF_PREFIX not in ref:
+            continue
+        body = ref.split(EU_ACT_REF_PREFIX, 1)[1].split("+", 1)[0]
+        current: int | None = None
+        for part in body.split(","):
+            found = [int(x) for x in EU_ARTICLE_TOKEN_RE.findall(part)]
+            if found:
+                articles.update(found)
+                current = found[-1]
+            else:
+                m = re.match(r"\s*(\d+)", part)
+                if m and current is not None:
+                    articles.add(int(m.group(1)))
+    return sorted(articles)
+
+
+def article_summary_data(result: ScanResult) -> dict[str, object]:
+    """Aggregate active findings by EU AI Act article and by priority."""
+    articles: dict[int, dict[str, object]] = {}
+    grouped: dict[str, dict[str, dict[str, object]]] = {"P0": {}, "P1": {}, "P2": {}}
+    unmapped = 0
+    for f in result.findings:
+        arts = eu_ai_act_articles(f.refs)
+        if not arts:
+            unmapped += 1
+        else:
+            for art in arts:
+                bucket = articles.setdefault(
+                    art,
+                    {
+                        "article": f"Art. {art}",
+                        "P0": 0,
+                        "P1": 0,
+                        "P2": 0,
+                        "total": 0,
+                        "rules": [],
+                    },
+                )
+                bucket[f.priority] = int(bucket.get(f.priority, 0)) + 1
+                bucket["total"] = int(bucket["total"]) + 1
+        slot = grouped.setdefault(f.priority, {}).setdefault(
+            f.rule_id, {"count": 0, "articles": set()}
+        )
+        slot["count"] = int(slot["count"]) + 1
+        slot["articles"].update(arts)  # type: ignore[union-attr]
+    ordered: list[dict[str, object]] = []
+    for art in sorted(articles):
+        bucket = articles[art]
+        rules = bucket["rules"]
+        assert isinstance(rules, list)
+        for f in result.findings:
+            if art in eu_ai_act_articles(f.refs) and f.rule_id not in rules:
+                rules.append(f.rule_id)
+        rules.sort(key=lambda rid: RULE_INDEX.get(rid, 999))
+        ordered.append(bucket)
+    return {
+        "articles": ordered,
+        "by_priority": grouped,
+        "unmapped": unmapped,
+    }
+
+
+def render_article_summary(
+    result: ScanResult, show_ignored: bool = False, show_baseline: bool = False
+) -> str:
+    """Render an EU AI Act article x priority roll-up (audit readiness view)."""
+    summary = result.summary()
+    by = summary["by_priority"]
+    data = article_summary_data(result)
+    articles = data["articles"]
+    grouped = data["by_priority"]
+    assert isinstance(articles, list) and isinstance(grouped, dict)
+    lines: list[str] = []
+    lines.append(
+        f"{TOOL_NAME} v{TOOL_VERSION} — EU AI Act article summary (audit readiness view)"
+    )
+    lines.append(
+        f"Target: {result.target} ({result.scanned_files} text files scanned · "
+        f"AI project: {'yes' if result.ai_project else 'no'} · "
+        f"Agent project: {'yes' if result.agent_project else 'no'})"
+    )
+    lines.append(
+        f"Active findings: {summary['total']} — P0: {by['P0']}, P1: {by['P1']}, "
+        f"P2: {by['P2']} · suppressed: {summary['suppressed']} · "
+        f"baselined: {summary['baselined']}"
+    )
+    lines.append("")
+    if not articles:
+        lines.append("No active finding maps to an EU AI Act article.")
+    else:
+        lines.append(
+            f"EU AI Act articles with active findings ({len(articles)}): "
+            + ", ".join(str(b["article"]) for b in articles)
+        )
+        lines.append("")
+        lines.append("| Article | P0 | P1 | P2 | Total | Rules |")
+        lines.append("| --- | ---: | ---: | ---: | ---: | --- |")
+        for b in articles:
+            rules = b["rules"]
+            assert isinstance(rules, list)
+            lines.append(
+                f"| {b['article']} | {b['P0']} | {b['P1']} | {b['P2']} | "
+                f"{b['total']} | {', '.join(rules)} |"
+            )
+    lines.append("")
+    lines.append("Priority breakdown:")
+    for priority in ("P0", "P1", "P2"):
+        entries = grouped.get(priority, {})
+        if not entries:
+            lines.append(f"  {priority}: 0 finding(s)")
+            continue
+        total = sum(int(e["count"]) for e in entries.values())
+        parts: list[str] = []
+        for rid in sorted(entries, key=lambda r: RULE_INDEX.get(r, 999)):
+            entry = entries[rid]
+            arts = sorted(entry["articles"])  # type: ignore[arg-type]
+            where = ", ".join(f"Art. {a}" for a in arts) or "no EU article"
+            parts.append(f"{rid} ×{entry['count']} ({where})")
+        lines.append(f"  {priority}: {total} finding(s) — " + "; ".join(parts))
+    lines.append(f"Findings outside EU AI Act articles: {data['unmapped']}")
+    if show_ignored and result.suppressed:
+        lines.append(f"Suppressed findings not counted above: {len(result.suppressed)}")
+    if show_baseline and result.baselined:
+        lines.append(f"Baselined findings not counted above: {len(result.baselined)}")
+    lines.append(
+        "Heuristic static check only — not legal advice. Complete checklist-v0.1.md "
+        "for full coverage."
+    )
+    return "\n".join(lines) + "\n"
+
+
 def render_rules_text() -> str:
     out: list[str] = []
     out.append(f"{TOOL_NAME} v{TOOL_VERSION} — {len(RULES)} rules")
@@ -2515,16 +2937,27 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="ravis_scan.py",
         description=(
-            "RAVIS static scanner v0.5 — heuristic EU AI Act & agentic-AI security "
+            "RAVIS static scanner v0.6 — heuristic EU AI Act & agentic-AI security "
             "checks mapped to checklist-v0.1.md (52 items). Not legal advice."
         ),
     )
     parser.add_argument("target", nargs="?", help="directory to scan")
     parser.add_argument(
         "--format",
-        choices=["text", "json", "markdown", "sarif"],
+        choices=["text", "json", "markdown", "sarif", "article-summary"],
         default="text",
-        help="output format: text, json, markdown, or sarif (SARIF 2.1.0) (default: text)",
+        help=(
+            "output format: text, json, markdown, sarif (SARIF 2.1.0), or "
+            "article-summary (EU AI Act article x priority roll-up) (default: text)"
+        ),
+    )
+    parser.add_argument(
+        "--article-summary",
+        action="store_true",
+        help=(
+            "print an EU AI Act article x priority roll-up of the current findings "
+            "(same as --format article-summary)"
+        ),
     )
     parser.add_argument(
         "--output",
@@ -2631,7 +3064,8 @@ def main(argv: Iterable[str] | None = None) -> int:
             f"({len(baseline_fingerprints(result))} fingerprint(s)) to {args.save_baseline}\n"
         )
 
-    if args.format == "json":
+    fmt = "article-summary" if args.article_summary else args.format
+    if fmt == "json":
         payload = (
             json.dumps(
                 result.to_dict(
@@ -2643,14 +3077,20 @@ def main(argv: Iterable[str] | None = None) -> int:
             )
             + "\n"
         )
-    elif args.format == "sarif":
+    elif fmt == "sarif":
         payload = render_sarif(
             result,
             show_ignored=args.show_ignored,
             show_baseline=args.show_baseline,
         )
-    elif args.format == "markdown":
+    elif fmt == "markdown":
         payload = render_markdown(
+            result,
+            show_ignored=args.show_ignored,
+            show_baseline=args.show_baseline,
+        )
+    elif fmt == "article-summary":
+        payload = render_article_summary(
             result,
             show_ignored=args.show_ignored,
             show_baseline=args.show_baseline,
@@ -2671,7 +3111,7 @@ def main(argv: Iterable[str] | None = None) -> int:
             sys.stderr.write(f"error: cannot write output file: {exc}\n")
             return 2
         sys.stderr.write(
-            f"{TOOL_NAME}: wrote {args.format} report to {out_path}\n"
+            f"{TOOL_NAME}: wrote {fmt} report to {out_path}\n"
         )
     else:
         sys.stdout.write(payload)

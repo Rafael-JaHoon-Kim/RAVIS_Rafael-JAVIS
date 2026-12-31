@@ -1,4 +1,4 @@
-# RAVIS Scanner — `ravis_scan.py` (v0.5.0)
+# RAVIS Scanner — `ravis_scan.py` (v0.6.0)
 
 A **zero-dependency, Python 3 standard-library-only** static scanner that maps a
 repository to the **RAVIS EU AI Act & Agentic AI Security Checklist v0.1**
@@ -36,6 +36,9 @@ python3 eu-ai-security/scanner/ravis_scan.py . --save-baseline ravis-baseline.js
 python3 eu-ai-security/scanner/ravis_scan.py . --baseline ravis-baseline.json --fail-on p0
 python3 eu-ai-security/scanner/ravis_scan.py . --baseline ravis-baseline.json --show-baseline
 
+# EU AI Act article x priority roll-up (audit readiness view)
+python3 eu-ai-security/scanner/ravis_scan.py . --article-summary
+
 # List the rules and their checklist mapping
 python3 eu-ai-security/scanner/ravis_scan.py --list-rules
 ```
@@ -43,16 +46,17 @@ python3 eu-ai-security/scanner/ravis_scan.py --list-rules
 ### CLI
 
 ```text
-python3 ravis_scan.py <target_dir> [--format text|json|markdown|sarif]
+python3 ravis_scan.py <target_dir> [--format text|json|markdown|sarif|article-summary]
                       [--output FILE] [--fail-on p0|p1|none]
                       [--show-ignored] [--show-baseline]
                       [--baseline FILE] [--save-baseline FILE]
-                      [--list-rules]
+                      [--article-summary] [--list-rules]
 ```
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `--format` | `text` | `text`, `json`, `markdown`, or `sarif` (SARIF 2.1.0) output |
+| `--format` | `text` | `text`, `json`, `markdown`, `sarif` (SARIF 2.1.0), or `article-summary` (EU AI Act article × priority roll-up) output |
+| `--article-summary` | off | Shorthand for `--format article-summary`: aggregate the active findings by EU AI Act article (`Art. 12`, `Art. 14`, `Art. 50`, …) and priority (`P0` / `P1` / `P2`) (v0.6.0) |
 | `--output` | stdout | Write the report to `FILE` instead of stdout (e.g. `ravis-results.sarif`) |
 | `--fail-on` | `p0` | Exit `1` if an active (non-suppressed, non-baselined) finding at this priority or higher exists: `p0` (P0 only), `p1` (P0 or P1), `none` (always exit `0` unless the scan failed) |
 | `--show-ignored` | off | Include suppressed findings in the report instead of only counting them (v0.4.0) |
@@ -60,7 +64,7 @@ python3 ravis_scan.py <target_dir> [--format text|json|markdown|sarif]
 | `--save-baseline FILE` | — | Write a JSON baseline manifest (`schema_version`, `tool_version`, `fingerprints`) of current findings (v0.5.0) |
 | `--show-baseline` | off | Include baseline-matched findings in the report (marked `baselined`) (v0.5.0) |
 | `--list-rules` | — | Print the rule catalogue with checklist IDs and exit |
-| `--version` | — | Print `ravis-scan 0.5.0` |
+| `--version` | — | Print `ravis-scan 0.6.0` |
 
 Exit codes: **0** = no active finding at or above the threshold, **1** = policy failure
 (active findings at/above `--fail-on`), **2** = usage or scan error.
@@ -72,7 +76,7 @@ Secrets are **masked** in output (never printed in full).
 
 ---
 
-## Rules (19 heuristics)
+## Rules (22 heuristics)
 
 Each finding carries the mapped **checklist item ID** (`EAS-xx`), its **priority**
 (`P0` / `P1` / `P2`, aligned with the checklist), file and line (when applicable),
@@ -99,6 +103,9 @@ masked evidence, references (EU AI Act / OWASP / GDPR), and a remediation.
 | `RAVIS-MCP-017` | P1 | `EAS-22` | **Wildcard or unauthenticated MCP/tool server binding (new in v0.5.0):** `host="0.0.0.0"` / `"::"` bind or `0.0.0.0:<port>` URL in an MCP / FastMCP / tool-server / agent-server context, and `allow_origins=["*"]` combined with `allow_credentials=True` in the same call | OWASP ASI07, LLM03, ASI02; EU AI Act Art. 15 |
 | `RAVIS-AGT-018` | P0 | `EAS-18` | **Unrestricted shell helper or wildcard tool approval in agent config (new in v0.5.0):** `subprocess.*(..., shell=True)` with a variable, f-string, or concatenated command (static quoted literal is left to `EXE-004`); in `.yaml`/`.yml`/`.json`/`.toml` agent configs: `allowed_tools: ["*"]`, `auto_approve: true`, `require_approval: false`, `approval_mode: auto`/`never` | OWASP LLM03, ASI02, ASI05; EU AI Act Art. 14, 15 |
 | `RAVIS-PII-019` | P0 | `EAS-25` | **Raw prompt or credential/PII payload written to logs (new in v0.5.0):** `logger.*` / `logging.*` / `console.*` / `print` / `pprint` calls whose call text contains `prompt`, `messages`, `api_key`, `authorization`, `cookie`, `password`, `secret`, `access_token`, `session_token`, `credentials`, or Korean `주민등록번호` / `비밀번호` (key-value, `{interpolation}`, or bare argument form) | OWASP LLM02, LLM08; GDPR Art. 5, 32; EU AI Act Art. 15 |
+| `RAVIS-TRN-020` | P1 | `EAS-47` | **AI-generated content published without disclosure or provenance marker (new in v0.6.0):** a code file that calls a media-generation API (`images.generate`, `text_to_image`, `text_to_speech`, `generate_image`, …) and an external publish/upload/send call (`.post(`, `.upload(`, `.publish(`, `send_email`, …) with no AI-disclosure / watermark / provenance / C2PA signal anywhere in the file; also flags provenance markers switched off or stripped (`watermark=False`, `c2pa=False`, `ai_disclosure=False`, `strip_c2pa=True`, …) | EU AI Act Art. 50(2), 50(4), 50(7); C2PA Content Credentials / watermarking |
+| `RAVIS-LOG-021` | P1 | `EAS-37` | **Audit logging disabled or discarded immediately (new in v0.6.0):** `audit_log=False` / `logging_enabled: false`, `disable_logging=True` / `skip_audit_log: true`, `logger.disabled = True`, `logging.disable(...)`, zero retention (`retention_days=0`, `log_retention_days: 0`), and log streams pointed at `/dev/null` (or Python `os.devnull`) | EU AI Act Art. 12, Art. 19; OWASP ASI08; ISO/IEC 27001 A.8.15 |
+| `RAVIS-OVR-022` | P0 | `EAS-11` | **Human-oversight (human-in-the-loop) bypass flag (new in v0.6.0):** `skip_approval=True`, `bypass_review=True`, `require_human=False`, `human_approval=False`, `human_in_the_loop=False`, `hitl_enabled=False`, `auto_confirm_destructive=True`, `allow_destructive_without_confirmation=True` (snake_case or camelCase, `=` or `:` values, code and config files) | EU AI Act Art. 14; OWASP LLM03, ASI02 |
 
 ### How "AI project" is detected
 
@@ -116,8 +123,9 @@ A documentation-only repository (like RAVIS itself) is **not** treated as an AI 
 An "agent project" is an AI project that also shows tool/agent hints (`tools = [...]`,
 `tool_choice`, `@tool`, `mcp.server`, …).
 
-The pattern rules (`SEC-*`, `EXE-*`, `AGT-*`, `MCP-017`, `NET-014`, `SUP-015`, `SUP-016`, `PII-019`) run on
+The pattern rules (`SEC-*`, `EXE-*`, `AGT-*`, `MCP-017`, `NET-014`, `SUP-015`, `SUP-016`, `PII-019`, `LOG-021`, `OVR-022`) run on
 code and config files regardless of whether the target looks like an AI project.
+`TRN-020`'s generation-pipeline check runs on code files.
 
 ---
 
@@ -208,7 +216,7 @@ Each finding gets a deterministic fingerprint:
 ```json
 {
   "schema_version": 1,
-  "tool_version": "0.5.0",
+  "tool_version": "0.6.0",
   "fingerprints": [
     "RAVIS-SEC-001:app.py:5d41402abc4b2a76",
     "RAVIS-EXE-004:tools/run.py:1b2e3f4a5c6d7e8f"
@@ -235,7 +243,7 @@ Each finding gets a deterministic fingerprint:
 ### `--format text`
 
 ```text
-ravis-scan v0.5.0 — static EU AI Act & agentic-AI security heuristics
+ravis-scan v0.6.0 — static EU AI Act & agentic-AI security heuristics
 Target: demo-ai-app (14 text files scanned · AI project: yes · Agent project: yes)
 Summary: 2 finding(s) — P0: 1, P1: 1, P2: 0 · suppressed: 1 · baselined: 0
 
@@ -263,7 +271,7 @@ and each suppressed entry shows `suppressed by: inline: line 14: # ravis-ignore:
 ```json
 {
   "tool": "ravis-scan",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "target": "demo-ai-app",
   "scanned_files": 14,
   "ai_project": true,
@@ -315,8 +323,8 @@ library.
 
 - `$schema` (`https://json.schemastore.org/sarif-2.1.0.json`), `version: "2.1.0"`, one
   `runs[]` entry.
-- `runs[0].tool.driver`: `name` (`ravis-scan`), `version` / `semanticVersion` (`0.5.0`),
-  `informationUri`, and `rules[]` — one descriptor per rule (19) with `id`, `name`,
+- `runs[0].tool.driver`: `name` (`ravis-scan`), `version` / `semanticVersion` (`0.6.0`),
+  `informationUri`, and `rules[]` — one descriptor per rule (22) with `id`, `name`,
   `shortDescription`, `fullDescription`, `help` (text + markdown), `helpUri`,
   `defaultConfiguration.level`, and `properties` (`priority`, `checklistId` = `EAS-xx`,
   `checklistSection`, `checklistQuestion`, `references`, `euAiAct`, `owasp`, `iso`,
@@ -346,7 +354,7 @@ library.
       "tool": {
         "driver": {
           "name": "ravis-scan",
-          "version": "0.5.0",
+          "version": "0.6.0",
           "informationUri": "https://github.com/Rafael-JaHoon-Kim/RAVIS_Rafael-JAVIS",
           "rules": [
             {
@@ -375,6 +383,44 @@ library.
   ]
 }
 ```
+
+### `--article-summary` (EU AI Act article roll-up — new in v0.6.0)
+
+`--article-summary` (or `--format article-summary`) turns the current active
+(non-suppressed, non-baselined) findings into an **EU AI Act article × priority**
+roll-up, so you can see audit readiness at a glance: which articles are triggered,
+how many findings sit at P0 / P1 / P2, and which rules drive them. Article numbers
+are read from each rule's `EU AI Act Art. …` references (`Art. 14, 15` and
+`Art. 12, Art. 26(6)` are both expanded; trailing annexes such as `+ Annex IV` are
+ignored). `--fail-on`, `--baseline`, `.ravisignore`, `--output`, and `--show-ignored`
+work exactly as with the other formats.
+
+```text
+ravis-scan v0.6.0 — EU AI Act article summary (audit readiness view)
+Target: . (2 text files scanned · AI project: yes · Agent project: no)
+Active findings: 6 — P0: 2, P1: 3, P2: 1 · suppressed: 0 · baselined: 0
+
+EU AI Act articles with active findings (6): Art. 12, Art. 14, Art. 19, Art. 50, Art. 85, Art. 86
+
+| Article | P0 | P1 | P2 | Total | Rules |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Art. 12 | 0 | 2 | 0 | 2 | RAVIS-LOG-021 |
+| Art. 14 | 1 | 0 | 0 | 1 | RAVIS-OVR-022 |
+| Art. 19 | 0 | 2 | 0 | 2 | RAVIS-LOG-021 |
+| Art. 50 | 1 | 1 | 0 | 2 | RAVIS-DSC-010, RAVIS-TRN-020 |
+| Art. 85 | 0 | 0 | 1 | 1 | RAVIS-GOV-012 |
+| Art. 86 | 0 | 0 | 1 | 1 | RAVIS-GOV-012 |
+
+Priority breakdown:
+  P0: 2 finding(s) — RAVIS-DSC-010 ×1 (Art. 50); RAVIS-OVR-022 ×1 (Art. 14)
+  P1: 3 finding(s) — RAVIS-TRN-020 ×1 (Art. 50); RAVIS-LOG-021 ×2 (Art. 12, Art. 19)
+  P2: 1 finding(s) — RAVIS-GOV-012 ×1 (Art. 85, Art. 86)
+Findings outside EU AI Act articles: 0
+Heuristic static check only — not legal advice. Complete checklist-v0.1.md for full coverage.
+```
+
+Rules without an `EU AI Act` reference (for example `RAVIS-AGT-006`) are counted in
+`Findings outside EU AI Act articles` instead of an article row.
 
 ### CI usage
 
@@ -424,12 +470,22 @@ enabled here by default.
   `print` / `console.*` call (up to the matching parenthesis) for sensitive field names;
   payloads built in a variable first (`payload = {...}; logger.info(payload)`) are not
   followed.
+- **Transparency rule is file-scoped and media-only.** `TRN-020` only raises its
+  pipeline finding when a code file contains a media-generation call (image / audio /
+  video) **and** an external publish call **and** no disclosure / watermark / provenance /
+  C2PA keyword anywhere in that file. Text-only chat pipelines and disclosure supplied by
+  a separate file or template are not detected; the flag-off patterns (`watermark=False`,
+  `strip_c2pa=True`, …) are line-based.
+- **Audit-log and oversight rules are flag-name based.** `LOG-021` and `OVR-022` match
+  common disabling flag names; behaviour hidden behind wrappers, environment variables, or
+  custom configuration keys is not followed. `OVR-022` deliberately avoids the flag names
+  already covered by `AGT-005` / `AGT-018` (`require_approval: false`, `approval_policy`).
 - **Language coverage** is mostly Python / JavaScript / TypeScript / shell and common
   config formats (`.json`, `.yaml`, `.toml`, `.ini`, `.cfg`). Other languages are only
   partially covered by the generic secret and agent rules.
 - **Secret detection is pattern-based** and limited to well-known prefixes plus generic
   quoted assignments; entropy-based detection and git-history scanning are out of scope
-  for v0.4.
+  for v0.6.
 - **Context checks are shallow.** `torch.load` / `yaml.load` calls are inspected up to
   the matching closing parenthesis (600-character window) for a safe-mode keyword;
   deserialization or TLS settings hidden behind wrappers or variables are not followed.
@@ -449,7 +505,7 @@ enabled here by default.
 python3 -m unittest discover -s eu-ai-security/scanner -v
 ```
 
-38 `unittest` cases cover positive and negative cases for every rule (including the four
+46 `unittest` cases cover positive and negative cases for every rule (including the four
 v0.4.0 rules: insecure deserialization, disabled TLS verification, mutable remote
 model/prompt fetch, remote code loading), inline `# ravis-ignore` and `.ravisignore`
 suppression (path globs, `!` negation, `rule:` suppression, `--show-ignored` across text
@@ -465,13 +521,39 @@ safe metadata logs, baseline manifest save/filter/`--show-baseline` across text 
 Markdown / SARIF, line-number-shift resilience, new-finding-only gating, baseline
 regeneration, and invalid baseline error handling (exit `2`).
 
+v0.6.0 adds **8 more** cases (46 total): AI media-generation pipeline with and without a
+provenance signal (and generation-only / publish-only negatives), explicit provenance
+flag-off and strip patterns, audit-logging disabled / `logging.disable` / zero retention /
+`/dev/null` sink vs enabled negatives, the five human-oversight bypass flags vs enabled
+negatives, `EU AI Act` article extraction from each reference shape, and `--article-summary`
+/ `--format article-summary` output, exit codes, suppression counts, and unchanged default
+formats.
+
 ## 한국어 핵심 요약
 
 `ravis_scan.py`는 **설치·외부 패키지 없이 Python 3 표준 라이브러리만으로** 실행되는
 정적 점검 CLI입니다. 저장소를 훑어 `checklist-v0.1.md`(52개 항목)의 해당 ID·우선순위
 (P0/P1/P2)와 함께 결과를 보여 줍니다.
 
-- **실행**: `python3 eu-ai-security/scanner/ravis_scan.py <대상폴더> [--format text|json|markdown|sarif] [--output FILE] [--fail-on p0|p1|none] [--show-ignored] [--show-baseline] [--baseline FILE] [--save-baseline FILE]`
+- **실행**: `python3 eu-ai-security/scanner/ravis_scan.py <대상폴더> [--format text|json|markdown|sarif|article-summary] [--output FILE] [--fail-on p0|p1|none] [--show-ignored] [--show-baseline] [--baseline FILE] [--save-baseline FILE] [--article-summary]`
+- **v0.6.0 (2027-01-01)**: 규칙 3개 추가(총 22개)와 EU AI Act 조항별 요약 `--article-summary`.
+  - `RAVIS-TRN-020` (P1, EAS-47): AI 생성 콘텐츠 투명성 고지·출처 표시 누락 징후 — 이미지·오디오·
+    영상 생성 호출(`images.generate`, `text_to_image`, `text_to_speech` 등)과 외부 게시·전송
+    호출(`.post(`, `.upload(`, `.publish(`, `send_email` 등)이 같은 코드 파일에 있는데
+    `ai_generated` / `disclosure` / `provenance` / `c2pa` / `watermark` 같은 고지·출처 신호가
+    파일 어디에도 없는 경우, 그리고 고지·워터마크를 명시적으로 끄거나 제거하는 플래그
+    (`watermark=False`, `c2pa=False`, `strip_c2pa=True` 등)
+  - `RAVIS-LOG-021` (P1, EAS-37): 감사 로그 비활성화·즉시 폐기 — `audit_log=False`,
+    `logging_enabled: false`, `disable_logging=True`, `logger.disabled = True`,
+    `logging.disable(...)`, `retention_days=0`, `/dev/null`(또는 `os.devnull`)로 흘리는 로깅
+  - `RAVIS-OVR-022` (P0, EAS-11): 인간 감독(Human-in-the-loop) 우회 플래그 —
+    `skip_approval=True`, `bypass_review=True`, `require_human=False`,
+    `human_approval=False`, `human_in_the_loop=False`, `hitl_enabled=False`,
+    `auto_confirm_destructive=True`, `allow_destructive_without_confirmation=True`
+  - **`--article-summary`** (`--format article-summary`): 현재 활성 발견을 EU AI Act 조항별
+    (`Art. 12`, `Art. 14`, `Art. 19`, `Art. 50` …) × 우선순위(`P0/P1/P2`)로 집계한 감사 준비도
+    표를 출력합니다. 기존 `text`/`json`/`markdown`/`sarif` 출력과 `--baseline`·`.ravisignore`
+    동작은 그대로입니다. 테스트 46개.
 - **v0.5.0 (2026-12-30)**: 규칙 3개 추가(총 19개)와 **베이스라인 회귀 게이팅**.
   - `RAVIS-MCP-017` (P1, EAS-22): MCP·도구 서버의 와일드카드 바인딩(`host="0.0.0.0"` /
     `::` 등)과 `allow_origins=["*"]` + `allow_credentials=True` 조합
@@ -509,7 +591,7 @@ regeneration, and invalid baseline error handling (exit `2`).
   Scanning(GHAS)이 켜져 있어야 동작하므로, 꺼진 저장소에서는 아티팩트 업로드만 남기고 그
   단계를 지우면 CI가 실패하지 않습니다. 이 저장소 자체에는 워크플로가 활성화되어 있지
   않습니다.
-- **규칙 19개** (기존 16개 + v0.5.0 3개): 하드코딩된 API 키·시크릿(`SEC-001`), 커밋된
+- **규칙 22개** (기존 19개 + v0.6.0 3개): 하드코딩된 API 키·시크릿(`SEC-001`), 커밋된
   `.env`·키 파일(`SEC-002`), `eval`/`exec`·`new Function`(`EXE-003`), `shell=True`·`os.system`
   류 셸 실행(`EXE-004`), 에이전트 권한 우회 플래그(`AGT-005`), 와일드카드 도구 권한
   (`AGT-006`), 사람 승인·킬스위치 신호 부재(`HUM-007`), 프롬프트 파일의 신뢰할 수 없는
@@ -517,16 +599,39 @@ regeneration, and invalid baseline error handling (exit `2`).
   (`DSC-010`), AI SDK 버전 미고정(`SUP-011`), `SECURITY.md` 부재(`GOV-012`), 안전하지 않은
   역직렬화(`EXE-013`), TLS 검증 비활성화(`NET-014`), 가변 원격 참조·평문 HTTP
   (`SUP-015`), 원격 코드 로딩(`SUP-016`), MCP·도구 서버 와일드카드 바인딩·CORS(`MCP-017`),
-  동적 셸 헬퍼·에이전트 설정 와일드카드 승인(`AGT-018`), 민감 정보 로그 기록(`PII-019`).
+  동적 셸 헬퍼·에이전트 설정 와일드카드 승인(`AGT-018`), 민감 정보 로그 기록(`PII-019`),
+  AI 생성 콘텐츠 고지·출처 누락(`TRN-020`), 감사 로그 비활성화·즉시 폐기(`LOG-021`),
+  인간 감독 우회 플래그(`OVR-022`).
 - **출력 안전**: 탐지된 시크릿 값은 마스킹(`sk-p…[redacted:N chars]`)되어 출력됩니다.
 - **종료 코드**: `--fail-on p0`이면 활성(억제되지 않은) P0 이슈가 있을 때 1, 없으면 0
   (CI 연동용). 억제된 항목은 실패에 포함되지 않습니다.
-- **테스트**: `python3 -m unittest discover -s eu-ai-security/scanner -v` (38개 통과).
+- **테스트**: `python3 -m unittest discover -s eu-ai-security/scanner -v` (46개 통과).
 - **면책**: 규칙 기반 **휴리스틱 정적 점검**이며 법률 자문·보안 보증·컴플라이언스 인증이
   아닙니다. 발견 항목은 사람이 검토하고, 최종 판단은 체크리스트와 공식 원문으로 하세요.
 
 ## Changelog
 
+- **v0.6.0 (2027-01-01)** — Three new rules (22 total) and an EU AI Act article roll-up:
+  - `RAVIS-TRN-020` (P1, `EAS-47`): AI-generated content published without a disclosure or
+    provenance marker. File-scoped check on code files: a media-generation call
+    (`images.generate`, `text_to_image`, `text_to_speech`, `generate_image`, …) plus an
+    external publish/upload/send call (`.post(`, `.upload(`, `.publish(`, `send_email`, …)
+    with no `ai_generated` / `disclosure` / `provenance` / `c2pa` / `watermark` signal in
+    the file; also line patterns for provenance switched off or stripped
+    (`watermark=False`, `c2pa=False`, `ai_disclosure=False`, `strip_c2pa=True`).
+  - `RAVIS-LOG-021` (P1, `EAS-37`): audit logging disabled or discarded immediately —
+    `audit_log=False` / `logging_enabled: false`, `disable_logging=True` /
+    `skip_audit_log: true`, `logger.disabled = True`, `logging.disable(...)`,
+    `retention_days=0`, and log streams pointed at `/dev/null` (or `os.devnull`).
+  - `RAVIS-OVR-022` (P0, `EAS-11`): human-oversight (human-in-the-loop) bypass flags —
+    `skip_approval=True`, `bypass_review=True`, `require_human=False`,
+    `human_approval=False`, `human_in_the_loop=False`, `hitl_enabled=False`,
+    `auto_confirm_destructive=True`, `allow_destructive_without_confirmation=True`.
+  - `--article-summary` (same as `--format article-summary`): aggregates active findings
+    by EU AI Act article (`Art. 12`, `Art. 14`, `Art. 50`, …) × priority (`P0/P1/P2`),
+    with a per-article table and a priority breakdown. Existing `text` / `json` /
+    `markdown` / `sarif` formats, baselines, and `.ravisignore` behaviour are unchanged.
+    46 unit tests. Still zero dependencies (Python 3 standard library only).
 - **v0.5.0 (2026-12-30)** — Baseline regression gating and three new rules (19 total):
   - `RAVIS-MCP-017` (P1, `EAS-22`): wildcard MCP/tool-server bind (`host="0.0.0.0"` / `::`
     in an MCP/FastMCP/tool-server/agent-server context) and `allow_origins=["*"]` with

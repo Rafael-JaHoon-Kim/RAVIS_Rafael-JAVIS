@@ -319,7 +319,7 @@ class CliTests(unittest.TestCase):
             self.assertEqual(proc.returncode, 0, proc.stderr)
             data = json.loads(proc.stdout)
             self.assertEqual(data["summary"]["total"], 0)
-            self.assertEqual(data["version"], "0.5.0")
+            self.assertEqual(data["version"], "0.6.0")
             self.assertTrue(data["ai_project"])
 
             leak = Path(tmp) / "leak.py"
@@ -351,7 +351,7 @@ class CliTests(unittest.TestCase):
         self.assertEqual(proc.returncode, 0)
         for rule_id in ("RAVIS-SEC-001", "RAVIS-EXE-003", "RAVIS-DSC-010"):
             self.assertIn(rule_id, proc.stdout)
-        self.assertEqual(len(ravis_scan.RULES), 19)
+        self.assertEqual(len(ravis_scan.RULES), 22)
 
     def test_repository_self_scan_is_clean(self):
         result = ravis_scan.scan_path(REPO_ROOT)
@@ -385,13 +385,13 @@ class SarifTests(unittest.TestCase):
             run = payload["runs"][0]
             driver = run["tool"]["driver"]
             self.assertEqual(driver["name"], "ravis-scan")
-            self.assertEqual(driver["version"], "0.5.0")
-            self.assertEqual(driver["semanticVersion"], "0.5.0")
+            self.assertEqual(driver["version"], "0.6.0")
+            self.assertEqual(driver["semanticVersion"], "0.6.0")
             self.assertTrue(driver["informationUri"].startswith("https://"))
 
             rules = driver["rules"]
             self.assertEqual(len(rules), len(ravis_scan.RULES))
-            self.assertEqual(len(rules), 19)
+            self.assertEqual(len(rules), 22)
             rule_by_id = {r["id"]: r for r in rules}
             for rule in ravis_scan.RULES:
                 self.assertIn(rule.id, rule_by_id)
@@ -460,7 +460,7 @@ class SarifTests(unittest.TestCase):
             self.assertEqual(run["results"], [])
             self.assertEqual(payload["version"], "2.1.0")
             self.assertEqual(run["properties"]["findingsTotal"], 0)
-            self.assertEqual(len(run["tool"]["driver"]["rules"]), 19)
+            self.assertEqual(len(run["tool"]["driver"]["rules"]), 22)
 
     def test_sarif_cli_and_output_file(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -849,6 +849,243 @@ class NewRuleV05Tests(unittest.TestCase):
                 self.assertEqual(f.checklist_id, "EAS-25")
 
 
+# v0.6.0 fixture pieces (split so the self-scan of this repository stays clean).
+TRN_GEN = "images." + "generate("
+TRN_PUBLISH = "uploader." + "post("
+TRN_PUBLISH2 = "mailer." + "send_email("
+TRN_WATERMARK_OFF = "add_" + "water" + "mark=" + "False"
+TRN_C2PA_OFF = "c2" + "pa=" + "False"
+TRN_STRIP = "strip_" + "c2" + "pa=" + "True"
+TRN_WATERMARK_ON = "add_" + "water" + "mark=" + "True"
+TRN_DISCLOSE = "ai_" + "generated=True"
+LOG_OFF = "audit_" + "log=" + "False"
+LOG_DISABLE_CALL = "logging." + "disable(logging." + "CRITICAL)"
+LOG_RETENTION_ZERO = "retention_" + "days=0"
+LOG_DISCARD_SINK = "log_sink = open('" + "/dev" + "/null', 'w')"
+LOG_ON = "audit_" + "log=" + "True"
+LOG_RETENTION_30 = "retention_" + "days=30"
+OVR_SKIP = "skip_" + "approval=" + "True"
+OVR_BYPASS = "bypass_" + "review=" + "True"
+OVR_REQ = "require_" + "human=" + "False"
+OVR_HUMAN = "human_" + "approval=" + "False"
+OVR_AUTO = "auto_confirm_" + "destructive=" + "True"
+OVR_OK1 = "require_" + "human=" + "True"
+OVR_OK2 = "skip_" + "approval=" + "False"
+OVR_OK3 = "human_" + "approval=" + "True"
+
+
+class NewRuleV06Tests(unittest.TestCase):
+    def test_ai_generation_pipeline_without_provenance_flagged(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bad = (
+                OPENAI_IMPORT
+                + "client = openai.OpenAI()\n"
+                + "def make_and_publish(prompt, uploader, mailer):\n"
+                + "    img = client." + TRN_GEN + "prompt=prompt)\n"
+                + "    " + TRN_PUBLISH + "image=img)\n"
+                + "    " + TRN_PUBLISH2 + "to='a@example.com', body='new')\n"
+                + "    return img\n"
+            )
+            write(tmp, "publish_pipeline.py", bad)
+            result = ravis_scan.scan_path(Path(tmp))
+            trn = [f for f in result.findings if f.rule_id == "RAVIS-TRN-020"]
+            self.assertEqual([f.line for f in trn], [5, 6])
+            for f in trn:
+                self.assertEqual(f.priority, "P1")
+                self.assertEqual(f.checklist_id, "EAS-47")
+                self.assertIn("EU AI Act Art. 50(2), 50(4), 50(7)", f.refs)
+
+    def test_ai_generation_pipeline_with_provenance_or_no_external_publish_ok(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            good = (
+                OPENAI_IMPORT
+                + "client = openai.OpenAI()\n"
+                + "def make_and_publish(prompt, uploader):\n"
+                + "    img = client." + TRN_GEN + "prompt=prompt)\n"
+                + "    " + TRN_PUBLISH + "image=img, metadata={" + TRN_DISCLOSE + "})\n"
+                + "    return img\n"
+            )
+            write(tmp, "disclosed_pipeline.py", good)
+            gen_only = (
+                OPENAI_IMPORT
+                + "client = openai.OpenAI()\n"
+                + "def make(prompt):\n"
+                + "    return client." + TRN_GEN + "prompt=prompt)\n"
+            )
+            write(tmp, "gen_only.py", gen_only)
+            publish_only = (
+                "def send(uploader, img):\n"
+                + "    " + TRN_PUBLISH + "image=img)\n"
+            )
+            write(tmp, "publish_only.py", publish_only)
+            result = ravis_scan.scan_path(Path(tmp))
+            trn = [f for f in result.findings if f.rule_id == "RAVIS-TRN-020"]
+            self.assertEqual(trn, [], [f.to_dict() for f in trn])
+
+    def test_explicit_provenance_disable_flags_flagged(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lines = [
+                "cfg = {",  # 1
+                "    " + TRN_WATERMARK_OFF + ",",  # 2 flagged
+                "    " + TRN_C2PA_OFF + ",",  # 3 flagged
+                "    " + TRN_STRIP + ",",  # 4 flagged
+                "    " + TRN_WATERMARK_ON + ",",  # 5 ok
+                "}",  # 6
+            ]
+            write(tmp, "render_config.py", "\n".join(lines) + "\n")
+            result = ravis_scan.scan_path(Path(tmp))
+            trn = [f for f in result.findings if f.rule_id == "RAVIS-TRN-020"]
+            self.assertEqual(sorted(f.line for f in trn), [2, 3, 4])
+            for f in trn:
+                self.assertEqual(f.priority, "P1")
+                self.assertEqual(f.checklist_id, "EAS-47")
+
+    def test_audit_logging_disabled_or_discarded_flagged(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lines = [
+                "import logging",  # 1
+                "AUDIT = {" + LOG_OFF + "}",  # 2 flagged
+                LOG_DISABLE_CALL,  # 3 flagged
+                "LOG = {" + LOG_RETENTION_ZERO + "}",  # 4 flagged
+                LOG_DISCARD_SINK,  # 5 flagged
+                "LOG_OK = {" + LOG_ON + "}",  # 6 ok
+                "RETENTION_OK = {" + LOG_RETENTION_30 + "}",  # 7 ok
+            ]
+            write(tmp, "audit_settings.py", "\n".join(lines) + "\n")
+            result = ravis_scan.scan_path(Path(tmp))
+            log = [f for f in result.findings if f.rule_id == "RAVIS-LOG-021"]
+            self.assertEqual(sorted(f.line for f in log), [2, 3, 4, 5])
+            for f in log:
+                self.assertEqual(f.priority, "P1")
+                self.assertEqual(f.checklist_id, "EAS-37")
+                self.assertIn("EU AI Act Art. 12, Art. 19", f.refs)
+                self.assertEqual(f.checklist_section, "5. Audit Logging & Data Privacy")
+
+    def test_human_oversight_bypass_flags_flagged(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lines = [
+                "SETTINGS = {",  # 1
+                "    " + OVR_SKIP + ",",  # 2 flagged
+                "    " + OVR_BYPASS + ",",  # 3 flagged
+                "    " + OVR_REQ + ",",  # 4 flagged
+                "    " + OVR_HUMAN + ",",  # 5 flagged
+                "    " + OVR_AUTO + ",",  # 6 flagged
+                "    " + OVR_OK1 + ",",  # 7 ok
+                "    " + OVR_OK2 + ",",  # 8 ok
+                "    " + OVR_OK3 + ",",  # 9 ok
+                "}",  # 10
+            ]
+            write(tmp, "oversight_settings.py", "\n".join(lines) + "\n")
+            result = ravis_scan.scan_path(Path(tmp))
+            ovr = [f for f in result.findings if f.rule_id == "RAVIS-OVR-022"]
+            self.assertEqual(sorted(f.line for f in ovr), [2, 3, 4, 5, 6])
+            for f in ovr:
+                self.assertEqual(f.priority, "P0")
+                self.assertEqual(f.checklist_id, "EAS-11")
+                self.assertEqual(
+                    f.checklist_section, "2. Human Oversight & Kill-Switch"
+                )
+                self.assertEqual(f.refs[0], "EU AI Act Art. 14")
+
+
+class ArticleSummaryTests(unittest.TestCase):
+    def _run(self, *args):
+        return subprocess.run(
+            [sys.executable, str(SCANNER), *args],
+            capture_output=True,
+            text=True,
+        )
+
+    def test_eu_ai_act_article_extraction(self):
+        self.assertEqual(ravis_scan.eu_ai_act_articles(["EU AI Act Art. 15"]), [15])
+        self.assertEqual(
+            ravis_scan.eu_ai_act_articles(["EU AI Act Art. 14, 15"]), [14, 15]
+        )
+        self.assertEqual(
+            ravis_scan.eu_ai_act_articles(["EU AI Act Art. 12, Art. 26(6)"]), [12, 26]
+        )
+        self.assertEqual(
+            ravis_scan.eu_ai_act_articles(["EU AI Act Art. 50(2), 50(4), 50(7)"]), [50]
+        )
+        self.assertEqual(
+            ravis_scan.eu_ai_act_articles(["EU AI Act Art. 11 + Annex IV (high-risk)"]),
+            [11],
+        )
+        self.assertEqual(
+            ravis_scan.eu_ai_act_articles(["EU AI Act Art. 12 / Art. 19"]), [12, 19]
+        )
+        self.assertEqual(
+            ravis_scan.eu_ai_act_articles(["OWASP LLM03 Excessive Agency"]), []
+        )
+
+    def test_article_summary_flag_and_format_output(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            write(
+                tmp,
+                "app.py",
+                OPENAI_IMPORT
+                + "client = openai.OpenAI()\n"
+                + "def go():\n"
+                + "    cfg = {" + OVR_SKIP + "}\n"
+                + "    return cfg\n",
+            )
+            write(tmp, "audit.py", "import logging\n" + LOG_OFF + "\n")
+            proc = self._run(tmp, "--article-summary", "--fail-on", "none")
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            out = proc.stdout
+            self.assertIn("EU AI Act article summary", out)
+            self.assertIn("| Article | P0 | P1 | P2 | Total | Rules |", out)
+            self.assertIn("| Art. 12 | 0 | 1 | 0 | 1 | RAVIS-LOG-021 |", out)
+            self.assertIn("| Art. 14 | 1 | 0 | 0 | 1 | RAVIS-OVR-022 |", out)
+            self.assertIn("| Art. 50 | 1 | 0 | 0 | 1 | RAVIS-DSC-010 |", out)
+            self.assertIn("| Art. 19 | 0 | 1 | 0 | 1 | RAVIS-LOG-021 |", out)
+            self.assertIn(
+                "P0: 2 finding(s) — RAVIS-DSC-010 ×1 (Art. 50); "
+                "RAVIS-OVR-022 ×1 (Art. 14)",
+                out,
+            )
+            self.assertIn("P1: 1 finding(s) — RAVIS-LOG-021 ×1 (Art. 12, Art. 19)", out)
+            self.assertIn("Findings outside EU AI Act articles: 0", out)
+
+            fmt = self._run(
+                tmp, "--format", "article-summary", "--fail-on", "none"
+            )
+            self.assertEqual(fmt.returncode, 0, fmt.stderr)
+            self.assertEqual(fmt.stdout, out)
+
+            # Default formats are unchanged and article summary is opt-in.
+            default = self._run(tmp, "--format", "text", "--fail-on", "none")
+            self.assertNotIn("article summary", default.stdout)
+            self.assertIn("static EU AI Act & agentic-AI security heuristics", default.stdout)
+
+    def test_article_summary_clean_project_and_exit_code(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            build_clean_project(tmp)
+            proc = self._run(tmp, "--article-summary", "--fail-on", "p0")
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertIn("Active findings: 0 — P0: 0, P1: 0, P2: 0", proc.stdout)
+            self.assertIn(
+                "No active finding maps to an EU AI Act article.", proc.stdout
+            )
+            self.assertIn("Findings outside EU AI Act articles: 0", proc.stdout)
+
+            write(tmp, "shell.py", "import os\nos." + "system(cmd)\n")
+            proc = self._run(tmp, "--article-summary", "--fail-on", "p0")
+            self.assertEqual(proc.returncode, 1)
+            self.assertIn("Art. 15", proc.stdout)
+            self.assertIn("RAVIS-EXE-004", proc.stdout)
+
+            # Suppression is still reflected in the summary counts.
+            write(
+                tmp,
+                "ignored.py",
+                "import os\nos." + "system(cmd)  " + IGNORE_MARK + "RAVIS-EXE-004\n",
+            )
+            proc = self._run(tmp, "--article-summary", "--fail-on", "none")
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertIn("suppressed: 1", proc.stdout)
+
+
 class BaselineTests(unittest.TestCase):
     def _run(self, *args):
         return subprocess.run(
@@ -879,7 +1116,7 @@ class BaselineTests(unittest.TestCase):
             self.assertEqual(proc.returncode, 1, proc.stderr)
             manifest = json.loads(baseline.read_text(encoding="utf-8"))
             self.assertEqual(manifest["schema_version"], 1)
-            self.assertEqual(manifest["tool_version"], "0.5.0")
+            self.assertEqual(manifest["tool_version"], "0.6.0")
             self.assertIsInstance(manifest["fingerprints"], list)
             self.assertEqual(len(manifest["fingerprints"]), 1)
             self.assertTrue(

@@ -3,7 +3,7 @@
 **Open Knowledge & Agentic AI Governance**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Status: v0.5](https://img.shields.io/badge/status-v0.5-blue.svg)](https://github.com/Rafael-JaHoon-Kim/RAVIS_Rafael-JAVIS)
+[![Status: v0.6](https://img.shields.io/badge/status-v0.6-blue.svg)](https://github.com/Rafael-JaHoon-Kim/RAVIS_Rafael-JAVIS)
 
 > A small public open-source workshop for people who build with AI and want to do it
 > responsibly: practical **EU AI Act & agentic AI security checklists**, reusable
@@ -55,10 +55,10 @@ RAVIS_Rafael-JAVIS/
 ├── eu-ai-security/                    ← Mon · Wed · Fri
 │   ├── README.md
 │   ├── checklist-v0.1.md              ← EU AI Act + OWASP checklist (v0.1)
-│   ├── scanner/                       ← zero-dep static CLI scanner (v0.5)
-│   │   ├── README.md                  ← quick start, 19 rules, ignore/baseline, SARIF
+│   ├── scanner/                       ← zero-dep static CLI scanner (v0.6)
+│   │   ├── README.md                  ← quick start, 22 rules, article-summary, ignore/baseline, SARIF
 │   │   ├── ravis_scan.py              ← ravis-scan CLI (stdlib only)
-│   │   ├── test_ravis_scan.py         ← unittest suite (38 tests)
+│   │   ├── test_ravis_scan.py         ← unittest suite (46 tests)
 │   │   └── examples/
 │   │       └── github-action-example.yml  ← copy-paste workflow with SARIF upload
 │   └── examples/                      ← worked benchmarks for the scanner
@@ -101,7 +101,7 @@ RAVIS_Rafael-JAVIS/
     verification disabled (`RAVIS-NET-014`), mutable remote model/prompt fetch or
     plain HTTP (`RAVIS-SUP-015`), and remote code loading (`RAVIS-SUP-016`).
   - 29 unit tests; the repository self-scan stays clean.
-- **v0.5 — Baseline regression gating & three new rules (current, 2026-12-30)**
+- **v0.5 — Baseline regression gating & three new rules (shipped, 2026-12-30)**
   - Deterministic content fingerprints plus `--save-baseline FILE` / `--baseline FILE`
     (CI gates only on new findings) and `--show-baseline` audit output across text / JSON /
     Markdown / SARIF.
@@ -113,7 +113,18 @@ RAVIS_Rafael-JAVIS/
     benchmark's intentionally vulnerable sample is excluded by the root `.ravisignore`).
   - Worked benchmark: [`eu-ai-security/examples/benchmark-01-mcp-and-agent/`](eu-ai-security/examples/benchmark-01-mcp-and-agent/README.md)
     — a vulnerable agent sample beside its hardened twin, with the real scan output.
-- **v0.6 (planned)**
+- **v0.6 — EU AI Act article summary & three new rules (current, 2027-01-01)**
+  - `--article-summary` (or `--format article-summary`): aggregates the active findings
+    by EU AI Act article (`Art. 12`, `Art. 14`, `Art. 19`, `Art. 50`, …) × priority
+    (`P0`/`P1`/`P2`) — a per-article table plus a priority breakdown for an at-a-glance
+    audit readiness view. Existing text / JSON / Markdown / SARIF formats, baselines, and
+    `.ravisignore` behaviour are unchanged.
+  - Three new rules (22 total): AI-generated content published without a disclosure or
+    provenance marker (`RAVIS-TRN-020`, P1, Art. 50), audit logging disabled or discarded
+    immediately (`RAVIS-LOG-021`, P1, Art. 12 / Art. 19), and human-oversight
+    (human-in-the-loop) bypass flags (`RAVIS-OVR-022`, P0, Art. 14).
+  - 46 unit tests; the repository self-scan stays clean (0 active findings).
+- **v0.7 (planned)**
   - Pull-request annotations, broader rule coverage, and a Markdown system-manifest input.
 
 ## How to use this repository
@@ -163,7 +174,7 @@ RAVIS_Rafael-JAVIS/
   - **월 · 수 · 금** — `eu-ai-security/`: EU AI Act & 에이전트 AI 보안 체크리스트 · 오픈소스 CLI
   - **화 · 목** — `playbooks/`: 실전 프롬프트 · AI OS 워크플로우 플레이북 — 01(루프→나선), 02(인식론적 위생), 03(에이전트 위임·검토 게이트, 2026-12-29), 04(AI 데이터 최소화·3게이트 사전 검토, 2026-12-31)
   - **토 · 일** — `insights/`: 한·영 독서 통찰 아카이브 (*공유하는 통찰*) — 01(파우스트×어린 왕자), 02(넥서스×싯다르타, 2026-12-26), 03(연금술사×잃어버린 영혼, 2026-12-27)
-- **로드맵**: v0.1 체크리스트 → v0.2 정적 CLI 스캐너 → v0.3 SARIF 2.1.0 · CI 예시(2026-12-25) → v0.4 억제(.ravisignore·인라인 주석) + 에이전트 보안 규칙 4개(규칙 16개, 2026-12-28) → v0.5 베이스라인 게이팅 + 규칙 3개(규칙 19개, 2026-12-30) → v0.6 PR 어노테이션·규칙 확장(계획)
+- **로드맵**: v0.1 체크리스트 → v0.2 정적 CLI 스캐너 → v0.3 SARIF 2.1.0 · CI 예시(2026-12-25) → v0.4 억제(.ravisignore·인라인 주석) + 에이전트 보안 규칙 4개(규칙 16개, 2026-12-28) → v0.5 베이스라인 게이팅 + 규칙 3개(규칙 19개, 2026-12-30) → v0.6 조항별 요약(`--article-summary`) + 규칙 3개(규칙 22개, 2027-01-01) → v0.7 PR 어노테이션·규칙 확장(계획)
 - **면책**: 법률·컴플라이언스 조언이 아닙니다. 규정 판단은 공식 원문과 전문가를 확인하세요.
   개인의 취미 오픈소스 프로젝트이며 어떤 회사와도 무관합니다.
 - **라이선스**: MIT License © 2026 Rafael JaHoon Kim
