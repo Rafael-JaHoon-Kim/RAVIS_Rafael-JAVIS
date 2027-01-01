@@ -73,7 +73,8 @@ RAVIS_Rafael-JAVIS/
     ├── README.md                      ← archive index
     ├── 01-faust-little-prince.md      ← Goethe's *Faust* × *The Little Prince*
     ├── 02-nexus-siddhartha.md         ← Harari's *Nexus* × Hesse's *Siddhartha*
-    └── 03-alchemist-lost-soul.md      ← Coelho's *The Alchemist* × *Lost Soul*
+    ├── 03-alchemist-lost-soul.md      ← Coelho's *The Alchemist* × *Lost Soul*
+    └── 04-little-prince-i-love-you.md ← Saint-Exupéry's *The Little Prince* × *I Love You Through and Through*
 ```
 
 ## Roadmap
@@ -83,7 +84,7 @@ RAVIS_Rafael-JAVIS/
   - Playbook index and playbooks 01–04: *From Loop to Spiral Daily Review*, *Epistemic
     Hygiene & Blind-Spot Mirror Protocol*, *Agent Delegation & Human Review Gate
     Playbook*, and *AI Data Minimization & 3-Gate Pre-Flight Review Playbook*
-  - Bilingual insight archive started (issues 01–03; new issue every weekend, Sat · Sun)
+  - Bilingual insight archive started (issues 01–04; new issue every weekend, Sat · Sun)
 - **v0.2 — Open-source CLI scanner (shipped, Dec 2026)**
   - [`eu-ai-security/scanner/ravis_scan.py`](eu-ai-security/scanner/README.md) — a
     zero-dependency Python 3 static scanner with 12 heuristic rules mapped to the
@@ -173,7 +174,7 @@ RAVIS_Rafael-JAVIS/
 - **주간 연재 리듬 (Asia/Seoul)**
   - **월 · 수 · 금** — `eu-ai-security/`: EU AI Act & 에이전트 AI 보안 체크리스트 · 오픈소스 CLI
   - **화 · 목** — `playbooks/`: 실전 프롬프트 · AI OS 워크플로우 플레이북 — 01(루프→나선), 02(인식론적 위생), 03(에이전트 위임·검토 게이트, 2026-12-29), 04(AI 데이터 최소화·3게이트 사전 검토, 2026-12-31)
-  - **토 · 일** — `insights/`: 한·영 독서 통찰 아카이브 (*공유하는 통찰*) — 01(파우스트×어린 왕자), 02(넥서스×싯다르타, 2026-12-26), 03(연금술사×잃어버린 영혼, 2026-12-27)
+  - **토 · 일** — `insights/`: 한·영 독서 통찰 아카이브 (*공유하는 통찰*) — 01(파우스트×어린 왕자), 02(넥서스×싯다르타, 2026-12-26), 03(연금술사×잃어버린 영혼, 2026-12-27), 04(어린 왕자×사랑해 사랑해 사랑해, 2027-01-02)
 - **로드맵**: v0.1 체크리스트 → v0.2 정적 CLI 스캐너 → v0.3 SARIF 2.1.0 · CI 예시(2026-12-25) → v0.4 억제(.ravisignore·인라인 주석) + 에이전트 보안 규칙 4개(규칙 16개, 2026-12-28) → v0.5 베이스라인 게이팅 + 규칙 3개(규칙 19개, 2026-12-30) → v0.6 조항별 요약(`--article-summary`) + 규칙 3개(규칙 22개, 2027-01-01) → v0.7 PR 어노테이션·규칙 확장(계획)
 - **면책**: 법률·컴플라이언스 조언이 아닙니다. 규정 판단은 공식 원문과 전문가를 확인하세요.
   개인의 취미 오픈소스 프로젝트이며 어떤 회사와도 무관합니다.
